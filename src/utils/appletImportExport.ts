@@ -62,15 +62,15 @@ async function decompressGzip(file: File): Promise<string> {
 
 /**
  * Import an applet file (.app, .gz, .html, .htm)
- * Handles both JSON format (gzipped) and HTML format (with metadata comments)
- * 
+ * Handles both JSON format (gzipped) and HTML format (with metadata comments).
+ * Always strips `createdBy` so locally imported files cannot forge trusted author status.
+ *
  * @param file - The file to import
- * @param username - Optional username for createdBy field
  * @returns Parsed applet data ready to be saved
  */
 export async function importAppletFile(
   file: File,
-  username?: string
+  _username?: string
 ): Promise<ImportedAppletData> {
   let fileText: string;
 
@@ -94,7 +94,6 @@ export async function importAppletFile(
   let importFileName: string;
   let icon: string | undefined;
   let shareId: string | undefined;
-  let createdBy: string | undefined;
   let windowWidth: number | undefined;
   let windowHeight: number | undefined;
   let createdAt: number | undefined;
@@ -104,12 +103,11 @@ export async function importAppletFile(
   try {
     const jsonData = JSON.parse(fileText);
     if (jsonData.content && typeof jsonData.content === "string") {
-      // Full JSON format
+      // Full JSON format (never trust imported createdBy metadata)
       content = jsonData.content;
       importFileName = jsonData.name || file.name;
       icon = jsonData.icon;
       shareId = jsonData.shareId;
-      createdBy = jsonData.createdBy;
       windowWidth = jsonData.windowWidth;
       windowHeight = jsonData.windowHeight;
       createdAt = jsonData.createdAt;
@@ -121,7 +119,7 @@ export async function importAppletFile(
     }
   } catch {
     // Not JSON, treat as plain HTML/App file
-    // Try to extract metadata from HTML comments
+    // Try to extract metadata from HTML comments (never trust imported createdBy)
     const { metadata, content: extractedContent } = extractMetadataFromHtml(fileText);
     content = extractedContent;
     importFileName = file.name;
@@ -130,7 +128,6 @@ export async function importAppletFile(
     if (metadata.shareId) shareId = metadata.shareId;
     if (metadata.name) importFileName = metadata.name;
     if (metadata.icon) icon = metadata.icon;
-    if (metadata.createdBy) createdBy = metadata.createdBy;
     if (metadata.windowWidth !== undefined) windowWidth = metadata.windowWidth;
     if (metadata.windowHeight !== undefined) windowHeight = metadata.windowHeight;
     if (metadata.createdAt !== undefined) createdAt = metadata.createdAt;
@@ -158,7 +155,7 @@ export async function importAppletFile(
     name: importFileName,
     icon,
     shareId,
-    createdBy: createdBy || username,
+    createdBy: undefined,
     windowWidth,
     windowHeight,
     createdAt,
