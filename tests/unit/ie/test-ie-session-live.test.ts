@@ -15,6 +15,7 @@ import {
 } from "../../../api/_utils/_ie-live.ts";
 import {
   areIeProxySessionsEnabled,
+  formatSignedIeSessionId,
   readIeSessionId,
   ensureIeSessionCookie,
   loadIeCookieHeader,
@@ -100,28 +101,31 @@ describe("ie-session config + cookie parsing", () => {
     expect(areIeProxySessionsEnabled()).toBe(true);
   });
 
-  test("readIeSessionId parses a valid id and rejects malformed ones", () => {
+  test("readIeSessionId parses a valid signed id and rejects unsigned or malformed ones", () => {
     const valid = "abcdefgh-1234-5678";
-    expect(readIeSessionId(makeReq(`ie_psid=${valid}; other=x`))).toBe(valid);
-    // too short / contains illegal chars => rejected
+    const signed = formatSignedIeSessionId(valid);
+    expect(readIeSessionId(makeReq(`ie_psid=${signed}; other=x`))).toBe(valid);
+    // unsigned / forged / too short / contains illegal chars => rejected
+    expect(readIeSessionId(makeReq(`ie_psid=${valid}`))).toBeNull();
     expect(readIeSessionId(makeReq("ie_psid=short"))).toBeNull();
     expect(readIeSessionId(makeReq("ie_psid=has space here xx"))).toBeNull();
     expect(readIeSessionId(makeReq())).toBeNull();
   });
 
-  test("ensureIeSessionCookie reuses existing id, else mints + sets cookie", () => {
+  test("ensureIeSessionCookie reuses existing signed id, else mints + sets signed cookie", () => {
     const existing = "existing-session-id-1234";
+    const signedExisting = formatSignedIeSessionId(existing);
     const { res } = makeRes();
-    expect(ensureIeSessionCookie(makeReq(`ie_psid=${existing}`), res)).toBe(
-      existing
-    );
+    expect(
+      ensureIeSessionCookie(makeReq(`ie_psid=${signedExisting}`), res)
+    ).toBe(existing);
 
     const { res: res2, headers } = makeRes();
     const minted = ensureIeSessionCookie(makeReq(), res2);
     expect(minted).toMatch(/^[a-f0-9-]{8,}$/);
     const setCookie = headers.get("Set-Cookie");
     const cookieStr = Array.isArray(setCookie) ? setCookie[0] : setCookie;
-    expect(cookieStr).toContain(`ie_psid=${minted}`);
+    expect(cookieStr).toContain(`ie_psid=${formatSignedIeSessionId(minted)}`);
     expect(cookieStr).toContain("HttpOnly");
     expect(cookieStr).toContain("Path=/api");
     expect(cookieStr).toContain("SameSite=Lax");
