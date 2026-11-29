@@ -49,6 +49,28 @@ interface IEGenerateRequestBody {
 
 // --- Utility Functions ----------------------------------------------------
 
+const STANDARD_TIME_MACHINE_PREFIX =
+  "CONTEXT\nBelow are details about the current website and the task:";
+
+export function isStandardTimeMachineMessages(
+  messages: SimpleMessage[]
+): boolean {
+  if (messages.length === 0) return true;
+  if (messages.length !== 1) return false;
+  const only = messages[0];
+  if (only.role !== "user") return false;
+  const text =
+    typeof only.content === "string"
+      ? only.content
+      : Array.isArray(only.parts)
+        ? only.parts
+            .filter((part) => part.type === "text" && typeof part.text === "string")
+            .map((part) => part.text)
+            .join("")
+        : "";
+  return text.startsWith(STANDARD_TIME_MACHINE_PREFIX);
+}
+
 const ensureUIMessageFormat = (messages: SimpleMessage[]): UIMessage[] => {
   return messages.map((msg, index) => {
     const id = msg.id || `ie-msg-${index}`;
@@ -251,15 +273,6 @@ export default apiHandler<IEGenerateRequestBody>(
       model: bodyModel = DEFAULT_MODEL,
     } = bodyData;
 
-    // Use normalized URL for the cache key
-    const cacheKey =
-      normalizedUrlForKey && effectiveYearStr
-        ? redisKeys.cache.ieVersions(
-            await sha256RedisIdentifier(normalizedUrlForKey),
-            effectiveYearStr
-          )
-        : null;
-
     // Removed cache read to avoid duplicate generation; cache handled through iframe-check AI mode
 
     // Use query parameter if available, otherwise use body parameter, otherwise use default
@@ -274,6 +287,20 @@ export default apiHandler<IEGenerateRequestBody>(
     const debugMode = parseRequestDebugMode(req, bodyData);
     const auth = await resolveRequestAuth(req, redis);
     const username = auth.user?.username ?? null;
+
+    // Only write to the globally shared IE cache for authenticated, standard
+    // Time Machine generations. Anonymous or custom-prompted generations remain
+    // ephemeral so callers cannot poison cached pages for other users.
+    const cacheKey =
+      username &&
+      normalizedUrlForKey &&
+      effectiveYearStr &&
+      isStandardTimeMachineMessages(incomingMessages as SimpleMessage[])
+        ? redisKeys.cache.ieVersions(
+            await sha256RedisIdentifier(normalizedUrlForKey),
+            effectiveYearStr
+          )
+        : null;
     const resolvedModel = resolveRequestedAiModel(requestedModel, {
       username,
       debugMode,
@@ -369,13 +396,12 @@ export default apiHandler<IEGenerateRequestBody>(
               .replace(/```/g, "")
               .trim();
           }
-          // Remove duplicate TITLE comments beyond first
+          // Remove duplicate TITLE comments beyond first using literal replacement
+          // (never build a RegExp from unescaped LLM output).
           const titleCommentMatch = cleaned.match(/<!--\s*TITLE:[\s\S]*?-->/);
           if (titleCommentMatch) {
             const titleComment = titleCommentMatch[0];
-            // Remove any additional copies of title comment
-            cleaned =
-              titleComment + cleaned.replace(new RegExp(titleComment, "g"), "");
+            cleaned = titleComment + cleaned.replaceAll(titleComment, "");
           }
           await redis.lpush(cacheKey, cleaned);
           await redis.ltrim(cacheKey, 0, 4);

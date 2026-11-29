@@ -6,6 +6,7 @@ import {
   unsubscribePusherChannel,
 } from "@/lib/pusherClient";
 import type { PusherChannel } from "@/lib/pusherClient";
+import { getAirDropChannelName } from "@/shared/constants/realtime";
 import { AIRDROP_ANALYTICS, track } from "@/utils/analytics";
 import { toast } from "sonner";
 
@@ -243,10 +244,10 @@ export const useAirDropStore = create<AirDropState>((set, get) => ({
     if (state.subscribedUsername === username && state.pusherChannel) return;
 
     if (state.pusherChannel && state.subscribedUsername) {
-      unsubscribePusherChannel(`airdrop-${state.subscribedUsername}`);
+      unsubscribePusherChannel(getAirDropChannelName(state.subscribedUsername));
     }
 
-    const channelName = `airdrop-${username}`;
+    const channelName = getAirDropChannelName(username);
     const channel = subscribePusherChannel(channelName);
 
     channel.bind("airdrop-request", (data: unknown) => {
@@ -284,7 +285,7 @@ export const useAirDropStore = create<AirDropState>((set, get) => ({
         channel.unbind("airdrop-accepted");
         channel.unbind("airdrop-declined");
       }
-      unsubscribePusherChannel(`airdrop-${state.subscribedUsername}`);
+      unsubscribePusherChannel(getAirDropChannelName(state.subscribedUsername));
     }
     set({ pusherChannel: null, subscribedUsername: null });
   },
