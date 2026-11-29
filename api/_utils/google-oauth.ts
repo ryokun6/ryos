@@ -301,8 +301,13 @@ export async function consumeGoogleOAuthState(
   if (!state || typeof state !== "string") return null;
   const stateHash = await sha256RedisIdentifier(state);
   const key = redisKeys.auth.googleOAuthState(stateHash);
-  const raw = await redis.get<string>(key);
-  await redis.del(key);
+  const pipe = redis.pipeline();
+  pipe.get(key);
+  pipe.del(key);
+  const [raw, deleted] = await pipe.exec();
+  if (Number(deleted) !== 1) {
+    return null;
+  }
 
   const parsed = parseJsonRecord<GoogleOAuthStateRecord>(raw);
   if (
@@ -397,10 +402,36 @@ export async function getPendingGoogleSignup(
 export async function deletePendingGoogleSignup(
   redis: RedisLike,
   pendingToken: string
-): Promise<void> {
-  if (!pendingToken || typeof pendingToken !== "string") return;
+): Promise<boolean> {
+  if (!pendingToken || typeof pendingToken !== "string") return false;
   const pendingHash = await sha256RedisIdentifier(pendingToken);
-  await redis.del(redisKeys.auth.googlePendingSignup(pendingHash));
+  const deleted = await redis.del(redisKeys.auth.googlePendingSignup(pendingHash));
+  return Number(deleted) === 1;
+}
+
+export async function consumePendingGoogleSignup(
+  redis: RedisLike,
+  pendingToken: string
+): Promise<PendingGoogleSignupRecord | null> {
+  if (!pendingToken || typeof pendingToken !== "string") return null;
+  const pendingHash = await sha256RedisIdentifier(pendingToken);
+  const key = redisKeys.auth.googlePendingSignup(pendingHash);
+  const pipe = redis.pipeline();
+  pipe.get(key);
+  pipe.del(key);
+  const [raw, deleted] = await pipe.exec();
+  if (Number(deleted) !== 1) {
+    return null;
+  }
+  const parsed = parseJsonRecord<PendingGoogleSignupRecord>(raw);
+  if (
+    !parsed ||
+    typeof parsed.sub !== "string" ||
+    typeof parsed.accessToken !== "string"
+  ) {
+    return null;
+  }
+  return parsed;
 }
 
 export function sanitizeUsernameCandidate(raw: string | null | undefined): string {

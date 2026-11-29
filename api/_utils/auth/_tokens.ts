@@ -160,6 +160,63 @@ export async function storeLastValidToken(
 }
 
 /**
+ * Delete the grace-period token record. If `expectedToken` is supplied, only
+ * deletes it when the stored token matches. Returns true if a record was
+ * actually removed (atomic single-use check when consuming a grace token).
+ */
+export async function deleteLastValidToken(
+  redis: Redis,
+  username: string,
+  expectedToken?: string
+): Promise<boolean> {
+  const lastTokenKey = getLastTokenKey(username.toLowerCase());
+  if (expectedToken !== undefined) {
+    const raw = await redis.get<string>(lastTokenKey);
+    if (!raw) return false;
+    try {
+      const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!parsed || parsed.token !== expectedToken) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  const deleted = await redis.del(lastTokenKey);
+  return deleted > 0;
+}
+
+/**
+ * Delete all active sessions for a user EXCEPT `keepToken`, and also clear any
+ * grace-period token. Used when changing a password so other devices are signed
+ * out immediately while the current session remains valid.
+ */
+export async function deleteOtherUserTokens(
+  redis: Redis,
+  username: string,
+  keepToken: string
+): Promise<number> {
+  const normalizedUsername = username.toLowerCase();
+  const keepHash = keepToken ? await sha256RedisIdentifier(keepToken) : "";
+  const canonicalSessionSetKey = redisKeys.auth.userSessions(normalizedUsername);
+  const tokenHashes = await redis.smembers<string[]>(canonicalSessionSetKey);
+  const hashesToDelete = tokenHashes.filter((hash) => hash !== keepHash);
+
+  let deletedCount = 0;
+  if (hashesToDelete.length > 0) {
+    deletedCount += await redis.del(
+      ...hashesToDelete.map((tokenHash) => redisKeys.auth.session(tokenHash))
+    );
+    await redis.srem(canonicalSessionSetKey, ...hashesToDelete);
+  }
+
+  const lastDeleted = await redis.del(getLastTokenKey(normalizedUsername));
+  deletedCount += lastDeleted;
+
+  return deletedCount;
+}
+
+/**
  * Refresh token TTL (called on successful validation)
  */
 export async function refreshTokenTTL(
