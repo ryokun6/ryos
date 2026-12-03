@@ -4,24 +4,10 @@
  * HTML — typically because it is bot-blocked (Cloudflare/Akamai 403/429) or
  * requires client-side JavaScript to render any content.
  *
- * This is entirely env-gated and pluggable, so the default deployment behaves
- * exactly as before. Two providers are supported:
- *
- *   1. `HEADLESS_RENDER_URL_TEMPLATE` — a simple HTTP render service. The
- *      template must contain `{url}` (URL-encoded target) and/or `{rawUrl}`
- *      (un-encoded). A GET to the expanded template must return the rendered
- *      HTML. Optionally send an auth header via `HEADLESS_RENDER_AUTH_HEADER`
- *      (e.g. "Authorization") + `HEADLESS_RENDER_AUTH_TOKEN`.
- *      Works with most "render"/"screenshot-to-html" SaaS endpoints.
- *
- *   2. `HEADLESS_BROWSER_WS_ENDPOINT` — a Chrome DevTools Protocol websocket
- *      endpoint (e.g. browserless `wss://chrome.browserless.io?token=...`).
- *      Connected to with `puppeteer-core`, which is imported dynamically so it
- *      remains an optional dependency: if it isn't installed the provider is
- *      simply skipped.
- *
- * Every target URL is re-validated through the same SSRF guard used by the
- * proxy before any network call is made.
+ * Every target URL — AND every navigation, redirect, iframe, and subresource
+ * request made inside the CDP browser — is validated through the shared SSRF
+ * guard (`validatePublicUrl`) so headless rendering cannot be abused to reach
+ * cloud metadata, loopback, or private network endpoints.
  */
 import { validatePublicUrl } from "./_ssrf.js";
 
@@ -40,7 +26,47 @@ interface RenderOptions {
   };
 }
 
+export interface CdpInterceptableRequest {
+  url: () => string;
+  continue: () => Promise<void>;
+  abort: (errorCode?: string) => Promise<void>;
+}
+
 const DEFAULT_TIMEOUT_MS = 25000;
+
+/**
+ * Create a Puppeteer `page.on("request")` handler that enforces `validateUrl`
+ * on every network request (top-level navigations, redirects, iframes,
+ * fetch/XHR, scripts, and assets). Only inline `data:`/`blob:`/`about:blank`
+ * URLs bypass network validation; every other scheme or private/internal host
+ * is aborted.
+ */
+export function createCdpRequestInterceptor(
+  validateUrl: (rawUrl: string) => Promise<unknown> = validatePublicUrl,
+  logger?: RenderOptions["logger"]
+): (request: CdpInterceptableRequest) => Promise<void> {
+  return async (request: CdpInterceptableRequest) => {
+    const reqUrl = request.url();
+    if (
+      reqUrl === "about:blank" ||
+      reqUrl.startsWith("data:") ||
+      reqUrl.startsWith("blob:")
+    ) {
+      await request.continue().catch(() => {});
+      return;
+    }
+    try {
+      await validateUrl(reqUrl);
+      await request.continue().catch(() => {});
+    } catch (err) {
+      logger?.warn?.("Headless CDP request blocked by SSRF guard", {
+        url: reqUrl,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      await request.abort("blockedbyclient").catch(() => {});
+    }
+  };
+}
 
 /** True when at least one headless render provider is configured. */
 export function isHeadlessRenderConfigured(): boolean {
@@ -72,6 +98,14 @@ export async function renderUrlToHtml(
     return null;
   }
 
+  // Prefer CDP when configured because we can enforce per-request SSRF
+  // interception directly on every redirect and subresource load.
+  const wsEndpoint = process.env.HEADLESS_BROWSER_WS_ENDPOINT?.trim();
+  if (wsEndpoint) {
+    const result = await renderViaCdp(wsEndpoint, target, timeoutMs, logger);
+    if (result) return result;
+  }
+
   const template = process.env.HEADLESS_RENDER_URL_TEMPLATE?.trim();
   if (template) {
     const result = await renderViaHttpTemplate(
@@ -80,12 +114,6 @@ export async function renderUrlToHtml(
       timeoutMs,
       logger
     );
-    if (result) return result;
-  }
-
-  const wsEndpoint = process.env.HEADLESS_BROWSER_WS_ENDPOINT?.trim();
-  if (wsEndpoint) {
-    const result = await renderViaCdp(wsEndpoint, target, timeoutMs, logger);
     if (result) return result;
   }
 
@@ -113,6 +141,7 @@ async function renderViaHttpTemplate(
     const res = await fetch(expanded, {
       method: "GET",
       headers,
+      redirect: "error",
       signal: controller.signal,
     });
     if (!res.ok) {
@@ -158,6 +187,11 @@ async function renderViaCdp(
   };
   type MinimalPage = {
     setViewport: (v: { width: number; height: number }) => Promise<void>;
+    setRequestInterception: (enabled: boolean) => Promise<void>;
+    on: (
+      event: "request",
+      handler: (req: CdpInterceptableRequest) => void
+    ) => void;
     goto: (
       url: string,
       opts: { waitUntil: string; timeout: number }
@@ -178,9 +212,20 @@ async function renderViaCdp(
     browser = await connectable.connect({ browserWSEndpoint: wsEndpoint });
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 800 });
+
+    // Intercept EVERY navigation, redirect, iframe, and subresource request
+    // and enforce validatePublicUrl() before allowing it to leave the browser.
+    await page.setRequestInterception(true);
+    const interceptor = createCdpRequestInterceptor(validatePublicUrl, logger);
+    page.on("request", (req) => {
+      void interceptor(req);
+    });
+
     await page.goto(target, { waitUntil: "networkidle2", timeout: timeoutMs });
-    const html = await page.content();
     const finalUrl = page.url() || target;
+    // Re-validate final navigated URL before returning DOM contents.
+    await validatePublicUrl(finalUrl);
+    const html = await page.content();
     await page.close();
     logger?.info?.(`Headless CDP render succeeded (${html.length} bytes)`);
     return { html, finalUrl, provider: "cdp" };

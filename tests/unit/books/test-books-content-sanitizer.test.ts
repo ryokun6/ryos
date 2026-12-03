@@ -117,5 +117,33 @@ describe("sanitizeEpubSectionDocument", () => {
 
     expect(sanitizeEpubSectionDocument(doc)).toBe(0);
     expect(doc.body.innerHTML).toBe(before);
+    const cspMeta = doc.head.querySelector('meta[http-equiv="Content-Security-Policy"]');
+    expect(cspMeta?.getAttribute("content")).toContain("script-src 'none'");
+  });
+
+  test("strips SVG SMIL animations, meta refresh, base, and custom-prefixed XLink javascript URLs", () => {
+    const doc = createSectionDocument(
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink">' +
+        '<a x:href="javascript:alert(1)"><text>click</text></a>' +
+        '<set attributeName="href" to="javascript:alert(2)" />' +
+        '<animate attributeName="href" values="javascript:alert(3)" />' +
+        '<foreignObject><div>hidden</div></foreignObject>' +
+        "</svg>" +
+        '<div style="background:url(javascript:alert(4))">styled</div>',
+      '<meta http-equiv="refresh" content="0;url=javascript:alert(5)" />' +
+        '<base href="https://evil.example/" />'
+    );
+
+    const removed = sanitizeEpubSectionDocument(doc);
+    expect(removed).toBeGreaterThanOrEqual(6);
+    expect(doc.querySelectorAll("set, animate, foreignObject, base").length).toBe(0);
+    expect(doc.head.querySelector('meta[http-equiv="refresh"]')).toBeNull();
+    expect(doc.querySelector("a")?.getAttribute("x:href")).toBeNull();
+    expect(doc.querySelector("div")?.getAttribute("style")).toBeNull();
+    expect(
+      doc.head
+        .querySelector('meta[http-equiv="Content-Security-Policy"]')
+        ?.getAttribute("content")
+    ).toContain("script-src 'none'");
   });
 });

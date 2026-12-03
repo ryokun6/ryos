@@ -15,6 +15,11 @@ import { setupAutoUpdater } from "./updater";
 import { buildApplicationMenu } from "./menu";
 import { registerChatNotificationIpcHandlers } from "./chat-notifications";
 import { replaceControlCharacters } from "../src/shared/sanitizeControlCharacters";
+import {
+  classifyNavigation,
+  isInAppNavigation as isInAppNavigationUrl,
+  isTrustedAppUrl,
+} from "./navigation-policy";
 
 const DEFAULT_APP_URL = "https://os.ryo.lu";
 const APP_URL = process.env.RYOS_ELECTRON_URL?.trim() || DEFAULT_APP_URL;
@@ -74,28 +79,23 @@ function getAppOrigin(): string {
   }
 }
 
+function allowLocalhostOrigins(): boolean {
+  return !app.isPackaged;
+}
+
 function isInAppNavigation(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    const appOrigin = getAppOrigin();
-    if (parsed.origin === appOrigin) {
-      return true;
-    }
-    return (
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname.endsWith(".localhost")
-    );
-  } catch {
-    return false;
-  }
+  return isInAppNavigationUrl(url, getAppOrigin(), allowLocalhostOrigins());
 }
 
 function isTrustedWebContents(contents: WebContents | null | undefined): boolean {
   if (!contents || contents.isDestroyed()) {
     return false;
   }
-  return isInAppNavigation(contents.getURL()) || isBlankUrl(contents.getURL());
+  return isTrustedAppUrl(
+    contents.getURL(),
+    getAppOrigin(),
+    allowLocalhostOrigins()
+  );
 }
 
 function sanitizeNotificationText(
@@ -280,39 +280,20 @@ function bufferFromIpcData(data: unknown): Buffer {
 }
 
 /**
- * Apple sign-in domains used by MusicKit JS `authorize()` (Apple Music) and
- * Apple ID. These must open as real in-app popup windows — sending them to the
- * system browser via shell.openExternal severs the popup↔opener handshake and
- * leaves `authorize()` hanging. Covers nested redirects (auth → idmsa →
- * appleid) and 2FA child popups.
- */
-function isAppleAuthUrl(url: string): boolean {
-  try {
-    const { hostname } = new URL(url);
-    return hostname === "apple.com" || hostname.endsWith(".apple.com");
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Blank popups (`window.open("")` / about:blank) are opened by some auth flows
- * before they set the real location. Allow them in-app — any subsequent
- * navigation is still governed by this same policy via did-create-window.
- */
-function isBlankUrl(url: string): boolean {
-  return url === "" || url === "about:blank" || url.startsWith("about:blank#");
-}
-
-/**
  * Centralized navigation policy applied to the main window and any child
  * windows it spawns (e.g. the Apple Music auth popup, which may itself open
  * further Apple ID / 2FA popups). In-app and Apple-auth URLs open in-app;
- * everything else is handed off to the system browser.
+ * safe external URLs (http/https/mailto) open in the system browser; all other
+ * schemes are denied.
  */
 function applyNavigationPolicy(contents: WebContents): void {
   contents.setWindowOpenHandler(({ url }) => {
-    if (isInAppNavigation(url) || isAppleAuthUrl(url) || isBlankUrl(url)) {
+    const decision = classifyNavigation(
+      url,
+      getAppOrigin(),
+      allowLocalhostOrigins()
+    );
+    if (decision === "allow-in-app") {
       return {
         action: "allow",
         overrideBrowserWindowOptions: {
@@ -325,14 +306,23 @@ function applyNavigationPolicy(contents: WebContents): void {
         },
       };
     }
-    void shell.openExternal(url);
+    if (decision === "open-external") {
+      void shell.openExternal(url);
+    }
     return { action: "deny" };
   });
 
   contents.on("will-navigate", (event, url) => {
-    if (!isInAppNavigation(url) && !isAppleAuthUrl(url) && !isBlankUrl(url)) {
+    const decision = classifyNavigation(
+      url,
+      getAppOrigin(),
+      allowLocalhostOrigins()
+    );
+    if (decision !== "allow-in-app") {
       event.preventDefault();
-      void shell.openExternal(url);
+      if (decision === "open-external") {
+        void shell.openExternal(url);
+      }
     }
   });
 

@@ -35,6 +35,10 @@ export interface RecoveryVerifyResult {
   reason?: RecoveryVerifyReason;
 }
 
+function attemptsKeyFor(key: string): string {
+  return `${key}:attempts`;
+}
+
 /**
  * Generate a cryptographically-random numeric code of the given length.
  * Uses rejection sampling so the digit distribution is uniform.
@@ -89,6 +93,7 @@ export async function issueRecoveryCode(
   username: string,
   options: { ttlSeconds?: number; length?: number } = {}
 ): Promise<string> {
+  const ttlSeconds = options.ttlSeconds ?? RECOVERY_CODE_TTL_SECONDS;
   const code = generateRecoveryCode(options.length ?? RECOVERY_CODE_LENGTH);
   const codeHash = await hashCode(username, code);
   const record: StoredRecoveryCode = {
@@ -96,19 +101,18 @@ export async function issueRecoveryCode(
     createdAt: Date.now(),
     attempts: 0,
   };
-  await redis.set(key, JSON.stringify(record), {
-    ex: options.ttlSeconds ?? RECOVERY_CODE_TTL_SECONDS,
-  });
+  await redis.set(key, JSON.stringify(record), { ex: ttlSeconds });
+  await redis.del(attemptsKeyFor(key));
   return code;
 }
 
 /**
- * Verify a submitted code against the stored hash. On success the code is
- * deleted (single-use). On mismatch the attempt counter is incremented and the
- * code is burned once the attempt limit is reached.
+ * Verify a submitted code against the stored hash.
  *
- * An absent/expired code returns `{ ok: false, reason: "missing" }` — callers
- * should treat this the same as a mismatch to avoid leaking timing/existence.
+ * Uses an atomic Redis INCR counter on `${key}:attempts` so concurrent requests
+ * cannot race past `RECOVERY_CODE_MAX_ATTEMPTS`, never re-writes the code key
+ * (avoiding TTL removal on expiration races), and enforces single-use by
+ * checking `del(key) === 1`.
  */
 export async function consumeRecoveryCode(
   redis: Redis,
@@ -125,30 +129,42 @@ export async function consumeRecoveryCode(
     return { ok: false, reason: "missing" };
   }
 
-  if (stored.attempts >= RECOVERY_CODE_MAX_ATTEMPTS) {
-    await redis.del(key);
+  const attemptsKey = attemptsKeyFor(key);
+  const ttl = await redis.ttl(key);
+  if (typeof ttl === "number" && ttl === -2) {
+    // Key expired between GET and TTL check — never re-persist it.
+    await redis.del(attemptsKey);
+    return { ok: false, reason: "missing" };
+  }
+
+  // Atomically reserve an attempt slot BEFORE verifying so parallel guesses
+  // cannot exceed RECOVERY_CODE_MAX_ATTEMPTS.
+  const attemptNumber = await redis.incr(attemptsKey);
+  const attemptTtl =
+    typeof ttl === "number" && ttl > 0 ? ttl : RECOVERY_CODE_TTL_SECONDS;
+  if (attemptNumber === 1) {
+    await redis.expire(attemptsKey, attemptTtl);
+  }
+
+  if (attemptNumber > RECOVERY_CODE_MAX_ATTEMPTS) {
+    await redis.del(key, attemptsKey);
     return { ok: false, reason: "too_many_attempts" };
   }
 
   const submittedHash = await hashCode(username, code.trim());
   if (submittedHash !== stored.codeHash) {
-    const nextAttempts = stored.attempts + 1;
-    if (nextAttempts >= RECOVERY_CODE_MAX_ATTEMPTS) {
-      await redis.del(key);
+    if (attemptNumber >= RECOVERY_CODE_MAX_ATTEMPTS) {
+      await redis.del(key, attemptsKey);
       return { ok: false, reason: "too_many_attempts" };
-    }
-    // Preserve the remaining TTL while bumping the attempt counter.
-    const ttl = await redis.ttl(key);
-    const record: StoredRecoveryCode = { ...stored, attempts: nextAttempts };
-    if (typeof ttl === "number" && ttl > 0) {
-      await redis.set(key, JSON.stringify(record), { ex: ttl });
-    } else {
-      await redis.set(key, JSON.stringify(record));
     }
     return { ok: false, reason: "mismatch" };
   }
 
-  // Correct code — single use.
-  await redis.del(key);
+  // Correct code — enforce atomic single-use via deletion count.
+  const deleted = await redis.del(key);
+  await redis.del(attemptsKey);
+  if (deleted !== 1) {
+    return { ok: false, reason: "missing" };
+  }
   return { ok: true };
 }

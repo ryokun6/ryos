@@ -159,6 +159,7 @@ describe("sync v2 API", () => {
 
   test("blob endpoint prepares uploads and signs only own URLs", async () => {
     const sha256 = "ab".repeat(32);
+    const configuredBucket = process.env.S3_BUCKET?.trim() || "bucket";
     const response = await fetchWithAuth(
       `${BASE_URL}/api/sync/v2/blobs`,
       USERNAME,
@@ -169,8 +170,9 @@ describe("sync v2 API", () => {
         body: JSON.stringify({
           upload: [{ sha256, size: 1024 }],
           download: [
-            `s3://bucket/sync/${USERNAME}/blobs/${sha256}.gz`,
-            "s3://bucket/sync/someoneelse/blobs/x.gz",
+            `s3://${configuredBucket}/sync/${USERNAME}/blobs/${sha256}.gz`,
+            `s3://${configuredBucket}/sync/someoneelse/blobs/x.gz`,
+            `s3://foreign-bucket/sync/${USERNAME}/blobs/${sha256}.gz`,
           ],
         }),
       }
@@ -185,9 +187,10 @@ describe("sync v2 API", () => {
     expect(body.uploads?.[0]?.sha256).toBe(sha256);
     expect(body.uploads?.[0]?.exists).toBe(false);
     expect(body.uploads?.[0]?.upload).toBeTruthy();
-    // Own URL gets signed; foreign URLs are refused.
+    // Own URL in configured bucket gets signed; foreign user or foreign bucket URLs are refused.
     expect(typeof body.downloads?.[0]).toBe("string");
     expect(body.downloads?.[1]).toBeNull();
+    expect(body.downloads?.[2]).toBeNull();
   });
 
   test("issues a fresh authenticated proxy instruction for one failed blob", async () => {
