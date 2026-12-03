@@ -103,6 +103,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1154.0",
     "@cursor/sdk": "1.0.40",
     "@mozilla/readability": "^0.6.0",
+    "@noble/post-quantum": "^0.7.1",
     "@paper-design/shaders-react": "^0.0.82",
     "@phosphor-icons/react": "^2.1.10",
     "@radix-ui/react-checkbox": "^1.4.1",

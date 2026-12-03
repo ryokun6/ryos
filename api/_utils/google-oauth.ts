@@ -13,6 +13,10 @@ import {
   sha256RedisIdentifier,
 } from "../../src/shared/redisKeys.js";
 import {
+  openGoogleOAuthToken,
+  sealGoogleOAuthToken,
+} from "./_secret-envelope.js";
+import {
   GOOGLE_CALENDAR_SCOPE,
   GOOGLE_CONTACTS_SCOPE,
   GOOGLE_SIGNIN_SCOPES,
@@ -362,8 +366,20 @@ export async function createPendingGoogleSignup(
 ): Promise<string> {
   const pendingToken = generateRandomBase64Url(32);
   const pendingHash = await sha256RedisIdentifier(pendingToken);
+  const [sealedAccessToken, sealedRefreshToken] = await Promise.all([
+    sealGoogleOAuthToken(
+      record.accessToken,
+      `google-oauth:pending:${record.sub}:accessToken`
+    ),
+    sealGoogleOAuthToken(
+      record.refreshToken,
+      `google-oauth:pending:${record.sub}:refreshToken`
+    ),
+  ]);
   const fullRecord: PendingGoogleSignupRecord = {
     ...record,
+    accessToken: sealedAccessToken ?? record.accessToken,
+    refreshToken: sealedRefreshToken,
     createdAt: Date.now(),
   };
   await redis.set(
@@ -391,7 +407,21 @@ export async function getPendingGoogleSignup(
   ) {
     return null;
   }
-  return parsed;
+  const [accessToken, refreshToken] = await Promise.all([
+    openGoogleOAuthToken(
+      parsed.accessToken,
+      `google-oauth:pending:${parsed.sub}:accessToken`
+    ),
+    openGoogleOAuthToken(
+      parsed.refreshToken,
+      `google-oauth:pending:${parsed.sub}:refreshToken`
+    ),
+  ]);
+  return {
+    ...parsed,
+    accessToken: accessToken ?? parsed.accessToken,
+    refreshToken,
+  };
 }
 
 export async function deletePendingGoogleSignup(
@@ -471,8 +501,9 @@ export async function getLinkedGoogleAccountByUsername(
   username: string
 ): Promise<StoredGoogleAccountRecord | null> {
   if (!username) return null;
+  const normalizedUsername = username.toLowerCase();
   const raw = await redis.get<string>(
-    redisKeys.integration.googleAccountByUsername(username.toLowerCase())
+    redisKeys.integration.googleAccountByUsername(normalizedUsername)
   );
   const parsed = parseJsonRecord<StoredGoogleAccountRecord>(raw);
   if (
@@ -483,9 +514,21 @@ export async function getLinkedGoogleAccountByUsername(
   ) {
     return null;
   }
+  const [accessToken, refreshToken] = await Promise.all([
+    openGoogleOAuthToken(
+      parsed.accessToken,
+      `google-oauth:account:${normalizedUsername}:accessToken`
+    ),
+    openGoogleOAuthToken(
+      parsed.refreshToken,
+      `google-oauth:account:${normalizedUsername}:refreshToken`
+    ),
+  ]);
   return {
     ...parsed,
     username: parsed.username.toLowerCase(),
+    accessToken,
+    refreshToken,
     scopes: coerceScopeList(parsed.scopes),
   };
 }
@@ -520,9 +563,26 @@ export async function saveLinkedGoogleAccount(
     scopes: coerceScopeList(record.scopes),
   };
 
+  const [sealedAccessToken, sealedRefreshToken] = await Promise.all([
+    sealGoogleOAuthToken(
+      normalizedRecord.accessToken,
+      `google-oauth:account:${normalizedUsername}:accessToken`
+    ),
+    sealGoogleOAuthToken(
+      normalizedRecord.refreshToken,
+      `google-oauth:account:${normalizedUsername}:refreshToken`
+    ),
+  ]);
+
+  const recordForStorage: StoredGoogleAccountRecord = {
+    ...normalizedRecord,
+    accessToken: sealedAccessToken,
+    refreshToken: sealedRefreshToken,
+  };
+
   await redis.set(
     redisKeys.integration.googleAccountByUsername(normalizedUsername),
-    JSON.stringify(normalizedRecord)
+    JSON.stringify(recordForStorage)
   );
   await redis.set(
     redisKeys.integration.googleUsernameBySub(normalizedRecord.sub),

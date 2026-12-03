@@ -11,6 +11,7 @@
 
 import { Redis } from "@upstash/redis";
 import IORedis from "ioredis";
+import { getOutboundTlsOptions } from "./_tls.js";
 
 export type { Redis };
 
@@ -567,6 +568,16 @@ class StandardRedisAdapter implements RedisLike {
   }
 }
 
+function buildStandardRedisOptions(redisUrl: string) {
+  const isTls = redisUrl.trim().toLowerCase().startsWith("rediss://");
+  return {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: true,
+    lazyConnect: false, // pragma: allowlist secret
+    ...(isTls ? { tls: getOutboundTlsOptions() } : {}),
+  };
+}
+
 function getStandardRedisClient(): IORedis {
   if (!redisClientCache.__ryosStandardRedis) {
     const redisUrl = getRedisUrl();
@@ -576,11 +587,10 @@ function getStandardRedisClient(): IORedis {
       );
     }
 
-    redisClientCache.__ryosStandardRedis = new IORedis(redisUrl, {
-      maxRetriesPerRequest: null,
-      enableReadyCheck: true,
-      lazyConnect: false,
-    });
+    redisClientCache.__ryosStandardRedis = new IORedis(
+      redisUrl,
+      buildStandardRedisOptions(redisUrl)
+    );
   }
 
   return redisClientCache.__ryosStandardRedis;
@@ -629,11 +639,10 @@ function getSharedPubSubClient(slot: "__ryosStandardRedisPub" | "__ryosStandardR
   }
 
   if (!redisPubSubCache[slot]) {
-    redisPubSubCache[slot] = new IORedis(redisUrl, {
-      maxRetriesPerRequest: null,
-      enableReadyCheck: true,
-      lazyConnect: false,
-    });
+    redisPubSubCache[slot] = new IORedis(
+      redisUrl,
+      buildStandardRedisOptions(redisUrl)
+    );
   }
 
   return redisPubSubCache[slot];
