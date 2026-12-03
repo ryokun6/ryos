@@ -56,6 +56,7 @@ import {
 } from "../api/_utils/_ie-proxy.js";
 import { AI_ATTACHMENT_MAX_BYTES } from "../src/shared/contracts/aiAttachment";
 import { applySecurityHeaders } from "../api/_utils/_security-headers.js";
+import { resolveServerTlsOptions } from "../api/_utils/_tls.js";
 
 type QueryValue = string | string[];
 type QueryMap = Record<string, QueryValue>;
@@ -970,9 +971,12 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  const serverTls = resolveServerTlsOptions();
+
   Bun.serve<LocalRealtimeSocketData>({
     port: API_PORT,
     hostname: API_HOST,
+    ...(serverTls ? { tls: serverTls } : {}),
     idleTimeout: 30,
     maxRequestBodySize: MAX_STANDALONE_BODY_BYTES,
     fetch: withSecurityHeaders(async (request, server) => {
@@ -1002,6 +1006,9 @@ async function bootstrap(): Promise<void> {
             routeCount: routes.length,
             realtimeProvider: getRealtimeProvider(),
             redisBackend: getRedisBackend(),
+            tls: serverTls
+              ? { enabled: true, ecdhCurve: serverTls.ecdhCurve }
+              : { enabled: false }, // pragma: allowlist secret
           },
           200,
         );
@@ -1336,7 +1343,9 @@ async function bootstrap(): Promise<void> {
   });
 
   console.log(
-    `[api-standalone] Listening on http://${API_HOST}:${API_PORT} (${routes.length} routes)`,
+    `[api-standalone] Listening on ${serverTls ? "https" : "http"}://${API_HOST}:${API_PORT} (${routes.length} routes${
+      serverTls ? `, TLS groups=${serverTls.ecdhCurve}` : ""
+    })`,
   );
   void warmDictionaryIndexes().then(({ ok, failed }) => {
     console.log(
