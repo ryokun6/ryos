@@ -93,6 +93,8 @@ describe("post-quantum hybrid TLS configuration", () => {
         "-nodes",
         "-subj",
         "/CN=localhost",
+        "-addext",
+        "subjectAltName=DNS:localhost,IP:127.0.0.1",
       ], { stdio: "ignore" });
 
       process.env.TLS_CERT_FILE = certPath;
@@ -118,7 +120,8 @@ describe("post-quantum hybrid TLS configuration", () => {
               {
                 host: "127.0.0.1",
                 port: server.port,
-                rejectUnauthorized: false, // pragma: allowlist secret
+                servername: "localhost",
+                ca: serverTls!.cert,
                 ecdhCurve,
               },
               () => {
