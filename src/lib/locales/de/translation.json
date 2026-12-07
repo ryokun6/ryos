@@ -3029,11 +3029,13 @@
       },
       "menu": {
         "about": "Über Fitness",
+        "copyDay": "Tag kopieren",
         "goals": "Ziele …",
         "help": "Fitness-Hilfe",
         "logFood": "Ernährung protokollieren",
         "logStats": "Körperdaten protokollieren",
         "logWorkout": "Workout protokollieren",
+        "pasteDay": "Tag einsetzen",
         "plan": "Planen",
         "sync": "Jetzt synchronisieren",
         "units": "Einheiten"
@@ -3125,7 +3127,14 @@
       "toasts": {
         "addedToDay": "{{name}} zu {{date}} hinzugefügt",
         "addedToWorkout": "{{name}} zum heutigen Training hinzugefügt",
+        "copiedExercises_one": "{{count}} Übung kopiert",
+        "copiedExercises_other": "{{count}} Übungen kopiert",
         "foodSaved": "{{name}} im Ernährungstagebuch gesichert",
+        "pasteAllDuplicate": "Alle kopierten Übungen sind bereits an diesem Tag eingetragen",
+        "pastedExercises_one": "{{count}} Übung eingesetzt",
+        "pastedExercises_other": "{{count}} Übungen eingesetzt",
+        "pastedExercisesSkipped_one": "{{count}} Übung eingesetzt ({{skipped}} bereits protokolliert)",
+        "pastedExercisesSkipped_other": "{{count}} Übungen eingesetzt ({{skipped}} bereits protokolliert)",
         "statsSaved": "Körperdaten gesichert",
         "templateApplied": "Plan „{{name}}“ angewendet"
       },
@@ -3143,6 +3152,7 @@
       "workouts": {
         "addExercisePlaceholder": "Übung hinzufügen …",
         "addSet": "Satz hinzufügen",
+        "copyExercises": "Übungen kopieren",
         "deleteWorkout": "Workout löschen",
         "e1rm": "Geschätztes 1RM",
         "empty": "Noch keine Übungen für diesen Tag protokolliert.",
@@ -3151,14 +3161,17 @@
         "focus": "Fokus",
         "history": "Verlauf",
         "lastTime": "Letztes Mal: {{sets}}",
+        "moreActions": "Mehr",
         "noHistory": "Noch keine Workouts.",
         "noRecords": "Protokolliere Sätze mit Gewicht, um Rekorde zu sehen.",
+        "paste": "Einsetzen",
         "records": "Persönliche Rekorde",
         "removeExercise": "Übung entfernen",
         "removeSet": "Satz entfernen",
         "reps": "Wdh.",
         "set": "Satz",
         "suggested": "Vorgeschlagen für {{focus}}",
+        "type": "Typ",
         "weight": "Gewicht ({{unit}})"
       }
     },

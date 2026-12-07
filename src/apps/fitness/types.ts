@@ -48,6 +48,18 @@ export interface WorkoutEntry {
   sets: WorkoutSet[];
 }
 
+export interface WorkoutClipboardEntry {
+  exerciseId: string;
+  name: string;
+  sets: WorkoutSet[];
+}
+
+export interface WorkoutClipboard {
+  focus: FocusArea | null;
+  entries: WorkoutClipboardEntry[];
+  copiedAt: number;
+}
+
 export interface Workout {
   id: string;
   /** Local calendar date, `YYYY-MM-DD`. */

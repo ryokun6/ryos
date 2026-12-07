@@ -3037,11 +3037,13 @@
       },
       "menu": {
         "about": "À propos de Fitness",
+        "copyDay": "Copier la journée",
         "goals": "Objectifs…",
         "help": "Aide Fitness",
         "logFood": "Consigner les aliments",
         "logStats": "Consigner les données corporelles",
         "logWorkout": "Consigner l’entraînement",
+        "pasteDay": "Coller la journée",
         "plan": "Programme",
         "sync": "Synchroniser maintenant",
         "units": "Unités"
@@ -3135,7 +3137,17 @@
       "toasts": {
         "addedToDay": "{{name}} ajouté au {{date}}",
         "addedToWorkout": "{{name}} ajouté à l’entraînement d’aujourd’hui",
+        "copiedExercises_many": "{{count}} exercices copiés",
+        "copiedExercises_one": "{{count}} exercice copié",
+        "copiedExercises_other": "{{count}} exercices copiés",
         "foodSaved": "Enregistré {{name}} dans votre journal alimentaire",
+        "pasteAllDuplicate": "Tous les exercices copiés figurent déjà dans cette journée",
+        "pastedExercises_many": "{{count}} exercices collés",
+        "pastedExercises_one": "{{count}} exercice collé",
+        "pastedExercises_other": "{{count}} exercices collés",
+        "pastedExercisesSkipped_many": "{{count}} exercices collés ({{skipped}} déjà consignés)",
+        "pastedExercisesSkipped_one": "{{count}} exercice collé ({{skipped}} déjà consignés)",
+        "pastedExercisesSkipped_other": "{{count}} exercices collés ({{skipped}} déjà consignés)",
         "statsSaved": "Données corporelles enregistrées",
         "templateApplied": "Programme {{name}} appliqué"
       },
@@ -3153,6 +3165,7 @@
       "workouts": {
         "addExercisePlaceholder": "Ajouter un exercice…",
         "addSet": "Ajouter une série",
+        "copyExercises": "Copier les exercices",
         "deleteWorkout": "Supprimer la séance",
         "e1rm": "1RM est.",
         "empty": "Aucun exercice enregistré pour cette journée.",
@@ -3162,14 +3175,17 @@
         "focus": "Objectif",
         "history": "Historique",
         "lastTime": "Dernière fois : {{sets}}",
+        "moreActions": "Plus",
         "noHistory": "Aucun entraînement pour le moment.",
         "noRecords": "Enregistrez des séries avec poids pour voir vos records.",
+        "paste": "Coller",
         "records": "Records personnels",
         "removeExercise": "Supprimer l’exercice",
         "removeSet": "Supprimer la série",
         "reps": "Répétitions",
         "set": "Série",
         "suggested": "Suggéré pour {{focus}}",
+        "type": "Type",
         "weight": "Poids ({{unit}})"
       }
     },

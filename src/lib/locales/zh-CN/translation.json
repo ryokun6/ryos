@@ -3029,11 +3029,13 @@
       },
       "menu": {
         "about": "关于健身",
+        "copyDay": "复制当日",
         "goals": "目标…",
         "help": "健身帮助",
         "logFood": "记录饮食",
         "logStats": "记录身体统计数据",
         "logWorkout": "记录锻炼",
+        "pasteDay": "粘贴当日",
         "plan": "计划",
         "sync": "立即同步",
         "units": "单位"
@@ -3125,7 +3127,14 @@
       "toasts": {
         "addedToDay": "已将 {{name}} 添加到 {{date}}",
         "addedToWorkout": "已将 {{name}} 添加到今天的体能训练",
+        "copiedExercises_one": "已复制 {{count}} 项练习",
+        "copiedExercises_other": "已复制 {{count}} 项练习",
         "foodSaved": "已将 {{name}} 保存到饮食日志",
+        "pasteAllDuplicate": "复制的练习均已在当天记录",
+        "pastedExercises_one": "已粘贴 {{count}} 项练习",
+        "pastedExercises_other": "已粘贴 {{count}} 项练习",
+        "pastedExercisesSkipped_one": "已粘贴 {{count}} 项练习（跳过 {{skipped}} 项重复）",
+        "pastedExercisesSkipped_other": "已粘贴 {{count}} 项练习（跳过 {{skipped}} 项重复）",
         "statsSaved": "身体数据已保存",
         "templateApplied": "已应用 {{name}} 计划"
       },
@@ -3143,6 +3152,7 @@
       "workouts": {
         "addExercisePlaceholder": "添加练习…",
         "addSet": "添加组",
+        "copyExercises": "复制练习",
         "deleteWorkout": "删除训练",
         "e1rm": "预估 1RM",
         "empty": "今天尚未记录任何练习。",
@@ -3151,14 +3161,17 @@
         "focus": "重点",
         "history": "历史记录",
         "lastTime": "上次：{{sets}}",
+        "moreActions": "更多",
         "noHistory": "尚无训练记录。",
         "noRecords": "记录负重组以查看记录。",
+        "paste": "粘贴",
         "records": "个人纪录",
         "removeExercise": "移除练习",
         "removeSet": "移除组",
         "reps": "次数",
         "set": "组",
         "suggested": "针对{{focus}}的建议",
+        "type": "类型",
         "weight": "重量 ({{unit}})"
       }
     },

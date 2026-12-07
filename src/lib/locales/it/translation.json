@@ -3037,11 +3037,13 @@
       },
       "menu": {
         "about": "Informazioni su Fitness",
+        "copyDay": "Copia giorno",
         "goals": "Obiettivi…",
         "help": "Aiuto Fitness",
         "logFood": "Registra cibo",
         "logStats": "Registra dati corporei",
         "logWorkout": "Registra allenamento",
+        "pasteDay": "Incolla giorno",
         "plan": "Piano",
         "sync": "Sincronizza ora",
         "units": "Unità"
@@ -3135,7 +3137,17 @@
       "toasts": {
         "addedToDay": "Aggiunto {{name}} al {{date}}",
         "addedToWorkout": "Aggiunto {{name}} all'allenamento di oggi",
+        "copiedExercises_many": "{{count}} esercizi copiati",
+        "copiedExercises_one": "{{count}} esercizio copiato",
+        "copiedExercises_other": "{{count}} esercizi copiati",
         "foodSaved": "{{name}} salvato nel registro alimentare",
+        "pasteAllDuplicate": "Tutti gli esercizi copiati sono già in questo giorno",
+        "pastedExercises_many": "{{count}} esercizi incollati",
+        "pastedExercises_one": "{{count}} esercizio incollato",
+        "pastedExercises_other": "{{count}} esercizi incollati",
+        "pastedExercisesSkipped_many": "{{count}} esercizi incollati ({{skipped}} già registrati)",
+        "pastedExercisesSkipped_one": "{{count}} esercizio incollato ({{skipped}} già registrati)",
+        "pastedExercisesSkipped_other": "{{count}} esercizi incollati ({{skipped}} già registrati)",
         "statsSaved": "Statistiche corporee salvate",
         "templateApplied": "Piano {{name}} applicato"
       },
@@ -3153,6 +3165,7 @@
       "workouts": {
         "addExercisePlaceholder": "Aggiungi un esercizio…",
         "addSet": "Aggiungi serie",
+        "copyExercises": "Copia esercizi",
         "deleteWorkout": "Elimina allenamento",
         "e1rm": "1RM stimato",
         "empty": "Nessun esercizio ancora registrato per questa giornata.",
@@ -3162,14 +3175,17 @@
         "focus": "Focus",
         "history": "Cronologia",
         "lastTime": "Ultima volta: {{sets}}",
+        "moreActions": "Altro",
         "noHistory": "Ancora nessun allenamento.",
         "noRecords": "Registra serie con pesi per visualizzare i record.",
+        "paste": "Incolla",
         "records": "Record personali",
         "removeExercise": "Rimuovi esercizio",
         "removeSet": "Rimuovi serie",
         "reps": "Ripetizioni",
         "set": "Serie",
         "suggested": "Suggerito per {{focus}}",
+        "type": "Tipo",
         "weight": "Peso ({{unit}})"
       }
     },

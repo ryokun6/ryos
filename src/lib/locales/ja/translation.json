@@ -3029,11 +3029,13 @@
       },
       "menu": {
         "about": "Fitnessについて",
+        "copyDay": "この日をコピー",
         "goals": "ゴール…",
         "help": "Fitnessヘルプ",
         "logFood": "食事を記録",
         "logStats": "身体データを記録",
         "logWorkout": "ワークアウトを記録",
+        "pasteDay": "この日にペースト",
         "plan": "プラン",
         "sync": "今すぐ同期",
         "units": "単位"
@@ -3125,7 +3127,14 @@
       "toasts": {
         "addedToDay": "{{date}}に{{name}}を追加しました",
         "addedToWorkout": "今日のワークアウトに{{name}}を追加しました",
+        "copiedExercises_one": "{{count}}個のエクササイズをコピーしました",
+        "copiedExercises_other": "{{count}}個のエクササイズをコピーしました",
         "foodSaved": "{{name}}を食事ログに保存しました",
+        "pasteAllDuplicate": "コピーしたエクササイズはすべて記録済みです",
+        "pastedExercises_one": "{{count}}個のエクササイズをペーストしました",
+        "pastedExercises_other": "{{count}}個のエクササイズをペーストしました",
+        "pastedExercisesSkipped_one": "{{count}}個のエクササイズをペーストしました（{{skipped}}個は記録済み）",
+        "pastedExercisesSkipped_other": "{{count}}個のエクササイズをペーストしました（{{skipped}}個は記録済み）",
         "statsSaved": "身体データを保存しました",
         "templateApplied": "{{name}}プランを適用しました"
       },
@@ -3143,6 +3152,7 @@
       "workouts": {
         "addExercisePlaceholder": "エクササイズを追加…",
         "addSet": "セットを追加",
+        "copyExercises": "エクササイズをコピー",
         "deleteWorkout": "ワークアウトを削除",
         "e1rm": "推定1RM",
         "empty": "この日のエクササイズはまだ記録されていません。",
@@ -3151,14 +3161,17 @@
         "focus": "フォーカス",
         "history": "履歴",
         "lastTime": "前回: {{sets}}",
+        "moreActions": "その他",
         "noHistory": "ワークアウトはまだありません。",
         "noRecords": "記録を表示するには、重量セットを記録してください。",
+        "paste": "ペースト",
         "records": "自己ベスト",
         "removeExercise": "エクササイズを削除",
         "removeSet": "セットを削除",
         "reps": "レップ数",
         "set": "セット",
         "suggested": "{{focus}}におすすめ",
+        "type": "タイプ",
         "weight": "重量 ({{unit}})"
       }
     },

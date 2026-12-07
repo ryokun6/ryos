@@ -5613,6 +5613,8 @@
         "sync": "Sync Now",
         "units": "Units",
         "plan": "Plan",
+        "copyDay": "Copy Day",
+        "pasteDay": "Paste Day",
         "goals": "Goals…"
       },
       "units": {
@@ -5633,7 +5635,14 @@
         "addedToDay": "Added {{name}} to {{date}}",
         "templateApplied": "Applied the {{name}} plan",
         "statsSaved": "Body stats saved",
-        "foodSaved": "Saved {{name}} to your food log"
+        "foodSaved": "Saved {{name}} to your food log",
+        "copiedExercises_one": "Copied {{count}} exercise",
+        "copiedExercises_other": "Copied {{count}} exercises",
+        "pastedExercises_one": "Pasted {{count}} exercise",
+        "pastedExercises_other": "Pasted {{count}} exercises",
+        "pastedExercisesSkipped_one": "Pasted {{count}} exercise ({{skipped}} already logged)",
+        "pastedExercisesSkipped_other": "Pasted {{count}} exercises ({{skipped}} already logged)",
+        "pasteAllDuplicate": "All copied exercises are already on this day"
       },
       "categories": {
         "strength": "Strength",
@@ -5742,6 +5751,10 @@
       },
       "workouts": {
         "focus": "Focus",
+        "moreActions": "more",
+        "type": "type",
+        "copyExercises": "copy exercises",
+        "paste": "paste",
         "deleteWorkout": "Delete Workout",
         "addExercisePlaceholder": "Add an exercise…",
         "suggested": "Suggested for {{focus}}",

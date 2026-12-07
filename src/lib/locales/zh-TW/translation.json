@@ -3029,11 +3029,13 @@
       },
       "menu": {
         "about": "關於健身",
+        "copyDay": "複製當日",
         "goals": "目標…",
         "help": "健身輔助說明",
         "logFood": "記錄食物",
         "logStats": "記錄身體數據",
         "logWorkout": "記錄體能訓練",
+        "pasteDay": "貼上當日",
         "plan": "計畫",
         "sync": "立即同步",
         "units": "單位"
@@ -3125,7 +3127,14 @@
       "toasts": {
         "addedToDay": "已將 {{name}} 加入 {{date}}",
         "addedToWorkout": "已將 {{name}} 加入今天的體能訓練",
+        "copiedExercises_one": "已複製 {{count}} 項運動",
+        "copiedExercises_other": "已複製 {{count}} 項運動",
         "foodSaved": "已將 {{name}} 儲存至飲食記錄",
+        "pasteAllDuplicate": "複製的運動皆已在此日記錄",
+        "pastedExercises_one": "已貼上 {{count}} 項運動",
+        "pastedExercises_other": "已貼上 {{count}} 項運動",
+        "pastedExercisesSkipped_one": "已貼上 {{count}} 項運動（略過 {{skipped}} 項重複）",
+        "pastedExercisesSkipped_other": "已貼上 {{count}} 項運動（略過 {{skipped}} 項重複）",
         "statsSaved": "已儲存身體數據",
         "templateApplied": "已套用 {{name}} 計畫"
       },
@@ -3143,6 +3152,7 @@
       "workouts": {
         "addExercisePlaceholder": "加入運動…",
         "addSet": "加入組數",
+        "copyExercises": "複製運動",
         "deleteWorkout": "刪除體能訓練",
         "e1rm": "估計 1RM",
         "empty": "今天尚未記錄任何運動。",
@@ -3151,14 +3161,17 @@
         "focus": "焦點",
         "history": "記錄",
         "lastTime": "上次：{{sets}}",
+        "moreActions": "更多",
         "noHistory": "尚無體能訓練。",
         "noRecords": "記錄負重組數以查看紀錄。",
+        "paste": "貼上",
         "records": "個人紀錄",
         "removeExercise": "移除運動",
         "removeSet": "移除組數",
         "reps": "次數",
         "set": "組",
         "suggested": "針對「{{focus}}」的建議",
+        "type": "類型",
         "weight": "重量 ({{unit}})"
       }
     },
