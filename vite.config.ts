@@ -1,4 +1,4 @@
-import { defineConfig, type ViteDevServer } from "vite";
+import { defineConfig, defaultAllowedOrigins, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
@@ -150,7 +150,8 @@ export default defineConfig({
   },
   server: {
     port: process.env.PORT ? Number(process.env.PORT) : 5173,
-    cors: { origin: ["*"] },
+    // Restrict dev-server CORS to localhost/loopback origins (Vite's safe default).
+    cors: { origin: defaultAllowedOrigins },
     ...(standaloneApiProxyTarget
       ? {
           proxy: {
