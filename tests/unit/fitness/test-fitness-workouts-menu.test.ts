@@ -37,10 +37,48 @@ describe("fitness workout day more menu wiring", () => {
     expect(source).toContain("l.pasteWorkoutDay()");
   });
 
-  test("all locales define workout day menu and clipboard keys without trailing Chinese periods", () => {
+  test("English workout day menu, type labels, and toast titles use Title Case", () => {
+    const en = JSON.parse(
+      readFileSync(join(REPO_ROOT, "src/lib/locales/en/translation.json"), "utf8")
+    );
+    const fitness = en.apps.fitness;
+
+    expect(fitness.workouts.moreActions).toBe("More");
+    expect(fitness.workouts.type).toBe("Type");
+    expect(fitness.workouts.copyExercises).toBe("Copy Exercises");
+    expect(fitness.workouts.paste).toBe("Paste");
+    expect(fitness.menu.copyDay).toBe("Copy Day");
+    expect(fitness.menu.pasteDay).toBe("Paste Day");
+    expect(fitness.toasts.copiedExercises_one).toBe("Copied {{count}} Exercise");
+    expect(fitness.toasts.copiedExercises_other).toBe("Copied {{count}} Exercises");
+    expect(fitness.toasts.pastedExercises_one).toBe("Pasted {{count}} Exercise");
+    expect(fitness.toasts.pastedExercises_other).toBe("Pasted {{count}} Exercises");
+    expect(fitness.toasts.pastedExercisesSkipped_one).toBe(
+      "Pasted {{count}} Exercise ({{skipped}} Already Logged)"
+    );
+    expect(fitness.toasts.pastedExercisesSkipped_other).toBe(
+      "Pasted {{count}} Exercises ({{skipped}} Already Logged)"
+    );
+    expect(fitness.focus).toEqual({
+      upper: "Upper Body",
+      lower: "Lower Body",
+      push: "Push",
+      pull: "Pull",
+      legs: "Legs",
+      core: "Core",
+      cardio: "Cardio",
+      full: "Full Body",
+      rest: "Rest",
+    });
+  });
+
+  test("all locales define workout day menu and clipboard keys matching Edit menu terms", () => {
     const localesDir = join(REPO_ROOT, "src/lib/locales");
     const locales = readdirSync(localesDir).sort();
     expect(locales.length).toBe(11);
+    const enFitness = JSON.parse(
+      readFileSync(join(localesDir, "en/translation.json"), "utf8")
+    ).apps.fitness;
 
     for (const locale of locales) {
       const catalog = JSON.parse(
@@ -61,6 +99,21 @@ describe("fitness workout day more menu wiring", () => {
       expect(typeof fitness.toasts.pastedExercisesSkipped_other).toBe("string");
       expect(typeof fitness.toasts.pasteAllDuplicate).toBe("string");
 
+      // Paste matches the Edit menu Paste label in every locale
+      expect(fitness.workouts.paste).toBe(catalog.common.menu.paste);
+
+      if (locale !== "en") {
+        expect(fitness.menu.copyDay).not.toBe(enFitness.menu.copyDay);
+        expect(fitness.menu.pasteDay).not.toBe(enFitness.menu.pasteDay);
+        expect(fitness.workouts.moreActions).not.toBe(enFitness.workouts.moreActions);
+        expect(fitness.workouts.copyExercises).not.toBe(enFitness.workouts.copyExercises);
+        expect(fitness.workouts.paste).not.toBe(enFitness.workouts.paste);
+        expect(fitness.toasts.pasteAllDuplicate).not.toBe(enFitness.toasts.pasteAllDuplicate);
+        if (locale !== "fr") {
+          expect(fitness.workouts.type).not.toBe(enFitness.workouts.type);
+        }
+      }
+
       if (locale === "zh-TW" || locale === "zh-CN") {
         const phrases = [
           fitness.menu.copyDay,
@@ -76,7 +129,11 @@ describe("fitness workout day more menu wiring", () => {
         ];
         for (const phrase of phrases) {
           expect(phrase).not.toMatch(/。$/u);
+          expect(phrase.replace(/\{\{[^}]+\}\}/gu, "")).not.toMatch(/[A-Za-z]/u);
         }
+        const copyTerm = catalog.common.menu.copy;
+        expect(fitness.menu.copyDay).toContain(copyTerm);
+        expect(fitness.workouts.copyExercises).toContain(copyTerm);
       }
     }
   });
