@@ -3029,7 +3029,7 @@
       },
       "menu": {
         "about": "Fitness 정보",
-        "copyDay": "하루 복사",
+        "copyDay": "하루 복사하기",
         "goals": "목표…",
         "help": "Fitness 도움말",
         "logFood": "음식 기록",
@@ -3152,7 +3152,7 @@
       "workouts": {
         "addExercisePlaceholder": "운동 추가…",
         "addSet": "세트 추가",
-        "copyExercises": "운동 복사",
+        "copyExercises": "운동 복사하기",
         "deleteWorkout": "운동 삭제",
         "e1rm": "예상 1RM",
         "empty": "오늘 기록된 운동이 아직 없습니다.",
@@ -3161,7 +3161,7 @@
         "focus": "집중 부위",
         "history": "기록",
         "lastTime": "마지막 기록: {{sets}}",
-        "moreActions": "더 보기",
+        "moreActions": "더보기",
         "noHistory": "아직 운동 기록이 없습니다.",
         "noRecords": "기록을 보려면 중량 세트를 기록하십시오.",
         "paste": "붙여넣기",

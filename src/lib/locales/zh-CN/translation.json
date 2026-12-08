@@ -3029,7 +3029,7 @@
       },
       "menu": {
         "about": "关于健身",
-        "copyDay": "复制当日",
+        "copyDay": "拷贝当日",
         "goals": "目标…",
         "help": "健身帮助",
         "logFood": "记录饮食",
@@ -3127,10 +3127,10 @@
       "toasts": {
         "addedToDay": "已将 {{name}} 添加到 {{date}}",
         "addedToWorkout": "已将 {{name}} 添加到今天的体能训练",
-        "copiedExercises_one": "已复制 {{count}} 项练习",
-        "copiedExercises_other": "已复制 {{count}} 项练习",
+        "copiedExercises_one": "已拷贝 {{count}} 项练习",
+        "copiedExercises_other": "已拷贝 {{count}} 项练习",
         "foodSaved": "已将 {{name}} 保存到饮食日志",
-        "pasteAllDuplicate": "复制的练习均已在当天记录",
+        "pasteAllDuplicate": "拷贝的练习均已在当天记录",
         "pastedExercises_one": "已粘贴 {{count}} 项练习",
         "pastedExercises_other": "已粘贴 {{count}} 项练习",
         "pastedExercisesSkipped_one": "已粘贴 {{count}} 项练习（跳过 {{skipped}} 项重复）",
@@ -3152,7 +3152,7 @@
       "workouts": {
         "addExercisePlaceholder": "添加练习…",
         "addSet": "添加组",
-        "copyExercises": "复制练习",
+        "copyExercises": "拷贝练习",
         "deleteWorkout": "删除训练",
         "e1rm": "预估 1RM",
         "empty": "今天尚未记录任何练习。",

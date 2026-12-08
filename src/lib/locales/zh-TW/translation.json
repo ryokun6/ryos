@@ -3029,7 +3029,7 @@
       },
       "menu": {
         "about": "關於健身",
-        "copyDay": "複製當日",
+        "copyDay": "拷貝當日",
         "goals": "目標…",
         "help": "健身輔助說明",
         "logFood": "記錄食物",
@@ -3127,10 +3127,10 @@
       "toasts": {
         "addedToDay": "已將 {{name}} 加入 {{date}}",
         "addedToWorkout": "已將 {{name}} 加入今天的體能訓練",
-        "copiedExercises_one": "已複製 {{count}} 項運動",
-        "copiedExercises_other": "已複製 {{count}} 項運動",
+        "copiedExercises_one": "已拷貝 {{count}} 項運動",
+        "copiedExercises_other": "已拷貝 {{count}} 項運動",
         "foodSaved": "已將 {{name}} 儲存至飲食記錄",
-        "pasteAllDuplicate": "複製的運動皆已在此日記錄",
+        "pasteAllDuplicate": "拷貝的運動皆已在此日記錄",
         "pastedExercises_one": "已貼上 {{count}} 項運動",
         "pastedExercises_other": "已貼上 {{count}} 項運動",
         "pastedExercisesSkipped_one": "已貼上 {{count}} 項運動（略過 {{skipped}} 項重複）",
@@ -3152,7 +3152,7 @@
       "workouts": {
         "addExercisePlaceholder": "加入運動…",
         "addSet": "加入組數",
-        "copyExercises": "複製運動",
+        "copyExercises": "拷貝運動",
         "deleteWorkout": "刪除體能訓練",
         "e1rm": "估計 1RM",
         "empty": "今天尚未記錄任何運動。",
