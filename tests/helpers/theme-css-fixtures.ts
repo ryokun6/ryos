@@ -15,6 +15,11 @@ export const darkAquaThemeCss = readFileSync(
   "utf8"
 );
 
+export const aquaGlassThemeCss = readFileSync(
+  join(STYLES_DIR, "themes/aqua-glass.css"),
+  "utf8"
+);
+
 /** Shared `src/index.css` for theme/CSS regression suites. */
 export const indexCss = readFileSync(join(SRC_DIR, "index.css"), "utf8");
 
