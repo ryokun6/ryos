@@ -44,8 +44,10 @@ export {
   storeToken,
   deleteToken,
   deleteAllUserTokens,
+  deleteOtherUserTokens,
   getUserTokens,
   storeLastValidToken,
+  deleteLastValidToken,
   refreshTokenTTL,
 } from "./_tokens.js";
 
@@ -75,6 +77,7 @@ export {
   normalizeUserTimeZone,
   getStoredUserRecord,
   setStoredUserRecord,
+  createStoredUserRecordIfAbsent,
   getStoredUserTimeZone,
   updateStoredUserTimeZone,
   normalizeEmail,

@@ -1115,6 +1115,13 @@ export const BooksReaderPane = forwardRef<
             }
           } catch (error) {
             appendDebugEvent("epubjs:section:sanitizeFailed", error, "warn");
+            // Fail closed: never render an unsanitized section into a scripted
+            // same-origin iframe.
+            if (document.body) {
+              document.body.textContent = "";
+            } else if (document.documentElement) {
+              document.documentElement.textContent = "";
+            }
           }
           const textLayout = resolveEffectiveTextLayout(
             textLayoutSettingRef.current,

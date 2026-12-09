@@ -616,7 +616,17 @@ export default apiHandler<z.infer<typeof RequestSchema>>(
       res.setHeader("Access-Control-Expose-Headers", "X-Image-Description");
 
       if (imageResult.text?.trim()) {
-        res.setHeader("X-Image-Description", imageResult.text.trim());
+        // Collapse CR/LF and strip non-Latin-1/control characters so multi-line
+        // or Unicode model output never causes Headers.set() to throw 500.
+        const safeDescription = imageResult.text
+          .replace(/[\r\n]+/g, " ")
+          // eslint-disable-next-line no-control-regex
+          .replace(/[^\x20-\x7e\xa0-\xff]/g, "")
+          .trim()
+          .slice(0, 1000);
+        if (safeDescription) {
+          res.setHeader("X-Image-Description", safeDescription);
+        }
       }
 
       logger.response(200, Date.now() - startTime);

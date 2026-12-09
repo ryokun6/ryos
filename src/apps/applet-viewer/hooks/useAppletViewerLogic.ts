@@ -994,7 +994,6 @@ export function useAppletViewerLogic({
         let importFileName: string;
         let icon: string | undefined;
         let shareId: string | undefined;
-        let createdBy: string | undefined;
         let windowWidth: number | undefined;
         let windowHeight: number | undefined;
         let createdAt: number | undefined;
@@ -1007,7 +1006,6 @@ export function useAppletViewerLogic({
             importFileName = jsonData.name || file.name;
             icon = jsonData.icon;
             shareId = jsonData.shareId;
-            createdBy = jsonData.createdBy;
             windowWidth = jsonData.windowWidth;
             windowHeight = jsonData.windowHeight;
             createdAt = jsonData.createdAt;
@@ -1025,7 +1023,6 @@ export function useAppletViewerLogic({
           if (metadata.shareId) shareId = metadata.shareId;
           if (metadata.name) importFileName = metadata.name;
           if (metadata.icon) icon = metadata.icon;
-          if (metadata.createdBy) createdBy = metadata.createdBy;
           if (metadata.windowWidth !== undefined) {
             windowWidth = metadata.windowWidth;
           }
@@ -1068,7 +1065,8 @@ export function useAppletViewerLogic({
           type: "html",
           icon: icon,
           shareId: shareId,
-          createdBy: createdBy || username || undefined,
+          // Explicit empty string clears any inherited createdBy if overwriting an official applet path
+          createdBy: "",
         });
 
         if (windowWidth || windowHeight || createdAt || modifiedAt) {
