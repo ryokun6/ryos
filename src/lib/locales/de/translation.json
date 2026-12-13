@@ -6243,6 +6243,8 @@
   "updates": {
     "desktopAppOffer": "ryOS ist als {{platform}}-App verfügbar",
     "desktopAvailable": "ryOS {{version}} für {{platform}} ist verfügbar",
-    "download": "Download"
+    "download": "Download",
+    "iosAppAction": "laden",
+    "iosAppOffer": "ryOS gibt es für iOS – im App Store laden"
   }
 }
