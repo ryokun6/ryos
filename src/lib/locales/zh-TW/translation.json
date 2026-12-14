@@ -6243,6 +6243,8 @@
   "updates": {
     "desktopAppOffer": "ryOS 已提供 {{platform}} 應用程式版本",
     "desktopAvailable": "適用於 {{platform}} 的 ryOS {{version}} 已推出",
-    "download": "下載"
+    "download": "下載",
+    "iosAppAction": "取得",
+    "iosAppOffer": "在 App Store 取得 ryOS 行動版"
   }
 }

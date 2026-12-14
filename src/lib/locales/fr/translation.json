@@ -6261,6 +6261,8 @@
   "updates": {
     "desktopAppOffer": "ryOS est disponible en tant qu’application {{platform}}",
     "desktopAvailable": "ryOS {{version}} pour {{platform}} est disponible",
-    "download": "Télécharger"
+    "download": "Télécharger",
+    "iosAppAction": "Obtenir",
+    "iosAppOffer": "Obtenez ryOS mobile sur l’App Store"
   }
 }

@@ -6243,6 +6243,8 @@
   "updates": {
     "desktopAppOffer": "ryOSは{{platform}}アプリとして利用可能です",
     "desktopAvailable": "{{platform}}版ryOS {{version}}が利用可能です",
-    "download": "ダウンロード"
+    "download": "ダウンロード",
+    "iosAppAction": "入手",
+    "iosAppOffer": "App StoreでryOSモバイルを入手"
   }
 }
