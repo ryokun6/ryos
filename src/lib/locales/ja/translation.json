@@ -6245,6 +6245,6 @@
     "desktopAvailable": "{{platform}}版ryOS {{version}}が利用可能です",
     "download": "ダウンロード",
     "iosAppAction": "入手",
-    "iosAppOffer": "iOS版ryOSが登場 – App Storeで入手"
+    "iosAppOffer": "App StoreでryOSモバイルを入手"
   }
 }

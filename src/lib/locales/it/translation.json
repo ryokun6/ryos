@@ -6262,7 +6262,7 @@
     "desktopAppOffer": "ryOS è disponibile come app {{platform}}",
     "desktopAvailable": "ryOS {{version}} per {{platform}} è disponibile",
     "download": "Scarica",
-    "iosAppAction": "ottieni",
-    "iosAppOffer": "ryOS è su iOS – scaricala su App Store"
+    "iosAppAction": "Ottieni",
+    "iosAppOffer": "Ottieni ryOS mobile su App Store"
   }
 }

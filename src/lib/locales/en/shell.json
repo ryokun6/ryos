@@ -559,8 +559,8 @@
     "desktopAvailable": "ryOS {{version}} for {{platform}} is available",
     "desktopAppOffer": "ryOS is available as a {{platform}} app",
     "download": "Download",
-    "iosAppOffer": "ryOS is on iOS – get it on the App Store",
-    "iosAppAction": "get"
+    "iosAppOffer": "Get ryOS mobile on the App Store",
+    "iosAppAction": "Get"
   },
   "settings": {
     "language": {
