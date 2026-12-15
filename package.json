@@ -49,6 +49,7 @@
     "i18n:translate": "bun run scripts/machine-translate.ts",
     "i18n:translate:dry-run": "bun run scripts/machine-translate.ts --dry-run",
     "electron:bundle": "bun run scripts/bundle-electron.ts",
+    "electron:check-version": "bun run scripts/check-electron-version.ts",
     "electron:dev": "bun run scripts/bundle-electron.ts --dev",
     "electron:build": "bun run scripts/build-electron.ts",
     "electron:build:mac": "bun run scripts/build-electron.ts --mac",

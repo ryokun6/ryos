@@ -65,6 +65,9 @@ jobs:
       - name: Check test registration
         run: bun run test:registration
 
+      - name: Check Electron version floor
+        run: bun run electron:check-version
+
       - name: Run unit tests
         run: bun run test:unit
 
