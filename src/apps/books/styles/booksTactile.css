@@ -1,0 +1,839 @@
+/* ==========================================================================
+   ryOS Books — Tactile Textures, 3D Shelf Depth, Book Flight & Page Curl
+   Adapted from bookcase craft with procedural textures and full theme/dark/
+   Aqua Glass/reduced-motion compatibility.
+   ========================================================================== */
+
+/* Lightweight procedural SVG data URIs (no external hotlinks). */
+.books-app-shell {
+  --books-paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  --books-leather-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='l'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.48' numOctaves='4' stitchTiles='stitch'/%3E%3CfeDiffuseLighting lighting-color='%23f6dec0' surfaceScale='1.4'%3E%3CfeDistantLight azimuth='45' elevation='58'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23l)'/%3E%3C/svg%3E");
+}
+
+/* --------------------------------------------------------------------------
+   1. Bookshelf Cabinet Depth & Shelf Bay Lighting
+   -------------------------------------------------------------------------- */
+
+.books-cabinet-frame {
+  --books-cabinet-rail: 8px;
+}
+
+/* Subtle recessed vertical wooden cabinet side rails along left & right edges. */
+.books-cabinet-uprights {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    90deg,
+    rgba(38, 14, 3, 0.42) 0,
+    rgba(58, 26, 8, 0.22) var(--books-cabinet-rail),
+    transparent calc(var(--books-cabinet-rail) + 18px),
+    transparent calc(100% - var(--books-cabinet-rail) - 18px),
+    rgba(58, 26, 8, 0.22) calc(100% - var(--books-cabinet-rail)),
+    rgba(38, 14, 3, 0.42) 100%
+  );
+  box-shadow:
+    inset 1px 0 0 rgba(255, 224, 168, 0.12),
+    inset -1px 0 0 rgba(255, 224, 168, 0.12);
+}
+
+.books-cabinet-frame[data-dark="true"] .books-cabinet-uprights {
+  background: linear-gradient(
+    90deg,
+    rgba(16, 6, 2, 0.56) 0,
+    rgba(30, 14, 5, 0.3) var(--books-cabinet-rail),
+    transparent calc(var(--books-cabinet-rail) + 20px),
+    transparent calc(100% - var(--books-cabinet-rail) - 20px),
+    rgba(30, 14, 5, 0.3) calc(100% - var(--books-cabinet-rail)),
+    rgba(16, 6, 2, 0.56) 100%
+  );
+}
+
+/* Gentle reflected light directly above the wooden ledge — never casts a
+   second shadow under shelves (WoodShelfLedge already casts the ledge shadow). */
+.books-shelf-bay {
+  position: relative;
+}
+
+.books-shelf-bay-books {
+  background: linear-gradient(
+    to top,
+    rgba(255, 212, 128, 0.14) 0%,
+    rgba(255, 212, 128, 0.05) 18%,
+    transparent 42%
+  );
+}
+
+.books-cabinet-frame[data-dark="true"] .books-shelf-bay-books {
+  background: linear-gradient(
+    to top,
+    rgba(180, 130, 70, 0.06) 0%,
+    transparent 36%
+  );
+}
+
+/* --------------------------------------------------------------------------
+   2. 3D Shelf Books & Tactile Hover/Press Micro-Interactions
+   -------------------------------------------------------------------------- */
+
+.books-shelf-slot {
+  position: relative;
+  perspective: 850px;
+  --books-thickness: 16px;
+  --books-board: 1.5px;
+  --books-pitch: -3deg;
+  --books-yaw: -11deg;
+  --books-shine: 30%;
+  --books-cast-x: 2px;
+}
+
+.books-shelf-slot:hover,
+.books-shelf-slot:focus-within,
+.books-shelf-slot.is-hovered {
+  z-index: 4;
+}
+
+/* Grounded contact shadow resting directly on the shelf ledge. */
+.books-contact-shadow {
+  position: absolute;
+  inset: 97% -8% -3%;
+  border-radius: 50%;
+  background: rgba(34, 13, 2, 0.82);
+  opacity: 0.76;
+  filter: blur(3.5px);
+  pointer-events: none;
+  transition: opacity 0.21s ease-out;
+}
+
+.books-shelf-slot.is-hovered .books-contact-shadow {
+  opacity: 0.14;
+}
+
+.books-shelf-cover-3d {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform-origin: center center;
+  transition:
+    transform 0.24s cubic-bezier(0.2, 0.86, 0.26, 1.08),
+    box-shadow 0.2s ease-out;
+  will-change: transform;
+}
+
+.books-shelf-slot.is-hovered .books-shelf-cover-3d {
+  transform: translateY(-6%) translateZ(30px) rotateX(var(--books-pitch))
+    rotateY(var(--books-yaw)) scale(1.06);
+  transition:
+    transform 0.18s cubic-bezier(0.18, 0.76, 0.23, 1),
+    box-shadow 0.2s ease-out;
+}
+
+.books-shelf-slot:active .books-shelf-cover-3d {
+  transform: translateY(-2%) scale(0.97);
+  transition: transform 0.11s ease-out;
+}
+
+@media (pointer: coarse) {
+  .books-shelf-slot:active .books-shelf-cover-3d {
+    transform: translateY(-4%) scale(1.04);
+    transition: transform 0.11s ease-out;
+  }
+}
+
+/* 3D hardcover book slabs (fore-edge, head/tail cuts, spine, back board). */
+.books-slab-fore,
+.books-slab-head,
+.books-slab-tail,
+.books-slab-spine,
+.books-slab-back {
+  position: absolute;
+  pointer-events: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.books-slab-back {
+  inset: 0;
+  transform: translateZ(calc(-1 * var(--books-thickness)));
+  border-radius: 2px;
+  background: #2b1a0f;
+  box-shadow: 0 2px 4px rgba(24, 9, 0, 0.62);
+  transition: box-shadow 0.18s ease-out;
+}
+
+.books-shelf-slot.is-hovered .books-slab-back {
+  box-shadow: var(--books-cast-x) 12px 18px rgba(26, 10, 0, 0.66);
+}
+
+.books-slab-fore,
+.books-slab-head,
+.books-slab-tail {
+  --books-sheets: repeating-linear-gradient(
+    var(--books-grain, 90deg),
+    #c6b99d 0,
+    #f7f1df 1px,
+    #e6dbc7 2px,
+    #fcf7ea 3px
+  );
+  background:
+    linear-gradient(
+      var(--books-grain, 90deg),
+      rgba(76, 50, 27, 0.34),
+      transparent 24%,
+      rgba(255, 251, 236, 0.22) 64%,
+      rgba(85, 55, 28, 0.26)
+    ),
+    var(--books-sheets);
+  border-style: solid;
+  border-color: #3a2819;
+  box-shadow: inset 0 0 2px rgba(81, 51, 22, 0.42);
+}
+
+.books-slab-fore {
+  --books-grain: 90deg;
+  top: 1px;
+  bottom: 1px;
+  left: 100%;
+  width: var(--books-thickness);
+  border-width: 0 var(--books-board);
+  transform-origin: left center;
+  transform: rotateY(90deg);
+}
+
+.books-slab-head,
+.books-slab-tail {
+  --books-grain: 180deg;
+  left: 1px;
+  right: 1px;
+  height: var(--books-thickness);
+  border-width: var(--books-board) 0;
+}
+
+.books-slab-head {
+  bottom: 100%;
+  transform-origin: center bottom;
+  transform: rotateX(90deg);
+}
+
+.books-slab-tail {
+  top: 100%;
+  transform-origin: center top;
+  transform: rotateX(-90deg);
+}
+
+.books-slab-spine {
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: var(--books-thickness);
+  transform-origin: right center;
+  transform: rotateY(-90deg);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 2px 0 0 2px;
+  color: #fff4cc;
+  background-color: var(--books-spine-color, #4a3121);
+  background-image: linear-gradient(
+    90deg,
+    rgba(20, 9, 3, 0.78),
+    rgba(34, 20, 8, 0.46) 30%,
+    rgba(27, 17, 13, 0.36) 50%,
+    rgba(28, 16, 7, 0.72)
+  );
+  box-shadow:
+    inset 1px 0 rgba(255, 255, 255, 0.38),
+    inset -1px 0 rgba(21, 9, 0, 0.56);
+}
+
+.books-slab-spine::after {
+  content: "";
+  position: absolute;
+  inset: 6% 16%;
+  border-block: 1px solid rgba(229, 191, 123, 0.65);
+  pointer-events: none;
+}
+
+.books-slab-spine-title {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  max-height: 78%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 1px rgba(32, 16, 0, 0.9);
+}
+
+/* Specular cover sheen & hinge lighting (used on shelf covers & flight jacket). */
+.books-cover-lighting {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(22, 11, 2, 0.32) 0%,
+      rgba(255, 255, 255, 0.22) 1.5%,
+      rgba(0, 0, 0, 0.09) 3.4%,
+      rgba(0, 0, 0, 0.22) 4.8%,
+      rgba(255, 255, 255, 0.22) 5.8%,
+      transparent 9.5%,
+      transparent 97%,
+      rgba(255, 255, 255, 0.14) 99%,
+      rgba(0, 0, 0, 0.22) 100%
+    ),
+    radial-gradient(
+      ellipse at var(--books-shine, 30%) 0%,
+      rgba(255, 255, 245, 0.13),
+      transparent 65%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.32);
+}
+
+.books-cover-lighting-list {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    rgba(28, 15, 4, 0.42) 0%,
+    rgba(255, 255, 255, 0.24) 4%,
+    rgba(28, 15, 4, 0.28) 7%,
+    rgba(255, 255, 255, 0.16) 10%,
+    transparent 18%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset -1px 0 0 rgba(0, 0, 0, 0.18);
+}
+
+/* --------------------------------------------------------------------------
+   3. Tactile Open-Book Reader: Leather Binding, Leaf Edges, Grain & Gutter
+   -------------------------------------------------------------------------- */
+
+.books-volume {
+  --books-rim: clamp(3px, 0.65vh, 6px);
+  --books-offset: clamp(1.6px, 0.28vw, 3.6px);
+  --books-stack-width: calc(3 * var(--books-offset));
+  --books-rail: calc(var(--books-rim) + var(--books-stack-width));
+  --books-hinge: clamp(4px, 0.8vw, 8px);
+  --books-read: 0;
+  --books-unread: 1;
+  position: relative;
+  isolation: isolate;
+}
+
+.books-volume[data-material="glass"] {
+  --books-rim: 0px;
+  --books-stack-width: 0px;
+  --books-rail: 0px;
+  --books-hinge: 0px;
+}
+
+/* Outer leather / bookcloth binding frame around the page block. */
+.books-binding-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-color: var(--books-binding-base, #70442c);
+  background-image: linear-gradient(
+    90deg,
+    var(--books-binding-edge, rgba(42, 16, 5, 0.36)),
+    var(--books-binding-mid, rgba(197, 131, 69, 0.22)) 4%,
+    transparent 34%,
+    var(--books-binding-mid, rgba(197, 131, 69, 0.26)) 48%,
+    var(--books-binding-spine-lo, rgba(41, 17, 5, 0.58)) 49.7%,
+    var(--books-binding-spine-hi, rgba(228, 167, 107, 0.34)) 50%,
+    var(--books-binding-spine-lo, rgba(41, 17, 5, 0.58)) 50.3%,
+    var(--books-binding-mid, rgba(197, 131, 69, 0.26)) 52%,
+    transparent 66%,
+    var(--books-binding-mid, rgba(197, 131, 69, 0.22)) 96%,
+    var(--books-binding-edge, rgba(42, 16, 5, 0.36))
+  );
+  box-shadow: var(--books-board-bevel, none);
+}
+
+.books-binding-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--books-leather-noise);
+  background-size: 160px 160px;
+  opacity: var(--books-leather-opacity, 0.24);
+  mix-blend-mode: soft-light;
+}
+
+.books-volume[data-spread="1"] .books-binding-frame {
+  background-image: linear-gradient(
+    90deg,
+    var(--books-binding-spine-lo, rgba(41, 17, 5, 0.5)),
+    var(--books-binding-spine-hi, rgba(228, 167, 107, 0.28)) 3%,
+    transparent 36%,
+    transparent 96%,
+    var(--books-binding-edge, rgba(42, 16, 5, 0.36))
+  );
+}
+
+/* Inner paper surface inset inside the leather binding rim and stacked edges. */
+.books-paper-well {
+  position: absolute;
+  inset: var(--books-rim) var(--books-rail);
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 1.5px;
+  box-shadow:
+    0 1px 3px rgba(30, 18, 8, 0.42),
+    inset 0 0 0 0.5px rgba(82, 72, 55, 0.22);
+}
+
+.books-volume[data-spread="1"] .books-paper-well {
+  inset: var(--books-rim) var(--books-rail) var(--books-rim) var(--books-hinge);
+}
+
+.books-volume[data-spread="1"][data-rtl="true"] .books-paper-well {
+  inset: var(--books-rim) var(--books-hinge) var(--books-rim) var(--books-rail);
+}
+
+.books-volume[data-material="glass"] .books-paper-well {
+  inset: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Dynamic chamfered stacked page edges (leafEdge) flanking the reading well. */
+.books-leaf-edge {
+  position: absolute;
+  inset: var(--books-rim) var(--books-rail);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.books-volume[data-spread="1"] .books-leaf-edge {
+  inset: var(--books-rim) var(--books-rail) var(--books-rim) var(--books-hinge);
+}
+
+.books-volume[data-spread="1"][data-rtl="true"] .books-leaf-edge {
+  inset: var(--books-rim) var(--books-hinge) var(--books-rim) var(--books-rail);
+}
+
+.books-leaf-edge::before,
+.books-leaf-edge::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: calc(var(--books-depth-x, 6px) + 1px);
+  background: linear-gradient(
+      90deg,
+      var(--books-leaf-mid, #ede5d5),
+      var(--books-leaf-hi, #fffdf4) 38%,
+      var(--books-leaf-lo, #b4a58d) 100%
+    )
+    right / 33.33333% 100% repeat-x;
+  clip-path: polygon(
+    0 0,
+    1px 0,
+    100% var(--books-depth-x, 6px),
+    100% calc(100% - var(--books-depth-x, 6px)),
+    1px 100%,
+    0 100%
+  );
+  transition: width 0.25s ease-out;
+}
+
+.books-leaf-edge::before {
+  --books-depth-x: calc(
+    var(--books-stack-width) * (0.48 + 0.52 * var(--books-read))
+  );
+  right: calc(100% - 1px);
+  transform: scaleX(-1);
+}
+
+.books-leaf-edge::after {
+  --books-depth-x: calc(
+    var(--books-stack-width) * (0.48 + 0.52 * var(--books-unread))
+  );
+  left: calc(100% - 1px);
+}
+
+/* Single-page portrait shows the stacked fore-edge on the outer reading edge. */
+.books-volume[data-spread="1"]:not([data-rtl="true"]) .books-leaf-edge::before {
+  display: none;
+}
+
+.books-volume[data-spread="1"][data-rtl="true"] .books-leaf-edge::after {
+  display: none;
+}
+
+.books-volume[data-spread="1"][data-rtl="true"] .books-leaf-edge::before {
+  --books-depth-x: calc(
+    var(--books-stack-width) * (0.48 + 0.52 * var(--books-unread))
+  );
+}
+
+/* Subtle fibrous paper grain overlay (never blocks selection or clicks). */
+.books-paper-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  background-image: var(--books-paper-noise);
+  background-size: 180px 180px;
+  opacity: var(--books-grain-opacity, 0.05);
+  mix-blend-mode: var(--books-grain-blend, multiply);
+}
+
+/* Inner spine / gutter crease shading over the page surface. */
+.books-gutter-shadow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.books-volume[data-spread="2"] .books-gutter-shadow {
+  background:
+    linear-gradient(
+      90deg,
+      transparent 44.5%,
+      var(--books-gutter-soft, rgba(119, 109, 84, 0.06)) 47.4%,
+      var(--books-gutter-mid, rgba(92, 79, 57, 0.16)) 49%,
+      var(--books-gutter-strong, rgba(55, 41, 22, 0.3)) 49.95%,
+      var(--books-gutter-strong, rgba(55, 41, 22, 0.28)) 50.05%,
+      var(--books-gutter-mid, rgba(92, 79, 57, 0.14)) 51%,
+      var(--books-gutter-soft, rgba(119, 109, 84, 0.05)) 52.6%,
+      transparent 55.5%
+    ),
+    linear-gradient(
+      90deg,
+      var(--books-gutter-soft, rgba(92, 79, 57, 0.06)) 0%,
+      transparent 2.5%,
+      transparent 97.5%,
+      var(--books-gutter-soft, rgba(92, 79, 57, 0.06)) 100%
+    );
+}
+
+.books-volume[data-spread="1"]:not([data-rtl="true"]) .books-gutter-shadow {
+  background: linear-gradient(
+    90deg,
+    var(--books-gutter-strong, rgba(55, 41, 22, 0.22)) 0%,
+    var(--books-gutter-mid, rgba(92, 79, 57, 0.1)) 1.6%,
+    var(--books-gutter-soft, rgba(119, 109, 84, 0.04)) 4%,
+    transparent 8.5%,
+    transparent 97.5%,
+    var(--books-gutter-soft, rgba(92, 79, 57, 0.05)) 100%
+  );
+}
+
+.books-volume[data-spread="1"][data-rtl="true"] .books-gutter-shadow {
+  background: linear-gradient(
+    270deg,
+    var(--books-gutter-strong, rgba(55, 41, 22, 0.22)) 0%,
+    var(--books-gutter-mid, rgba(92, 79, 57, 0.1)) 1.6%,
+    var(--books-gutter-soft, rgba(119, 109, 84, 0.04)) 4%,
+    transparent 8.5%,
+    transparent 97.5%,
+    var(--books-gutter-soft, rgba(92, 79, 57, 0.05)) 100%
+  );
+}
+
+/* Physical crimson swallowtail bookmark ribbon tucked at the top-right page edge. */
+.books-bookmark-ribbon {
+  position: absolute;
+  top: 0;
+  right: 18px;
+  width: 16px;
+  height: 0;
+  z-index: 12;
+  pointer-events: none;
+  opacity: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 6px), 0 100%);
+  background:
+    linear-gradient(
+      to bottom,
+      rgba(64, 0, 0, 0.45),
+      transparent 18%,
+      rgba(255, 136, 136, 0.16) 62%,
+      rgba(98, 0, 3, 0.14)
+    ),
+    linear-gradient(
+      90deg,
+      #750606,
+      #bd1712 15%,
+      #e33529 48%,
+      #c5211a 80%,
+      #870a07
+    );
+  box-shadow:
+    inset 1.5px 0 rgba(83, 5, 4, 0.28),
+    inset -1.5px 0 rgba(83, 5, 4, 0.28);
+  filter: drop-shadow(0 2px 2px rgba(20, 8, 2, 0.36));
+  transition:
+    height 0.22s cubic-bezier(0.24, 0.89, 0.33, 1.24),
+    opacity 0.16s ease-out;
+}
+
+.books-bookmark-ribbon[data-active="true"] {
+  height: 36px;
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   4. 3D Book Open / Close Flight Shell (#shade / #cast / #shell / #board)
+   -------------------------------------------------------------------------- */
+
+.books-flight-root {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.books-flight-shade {
+  position: absolute;
+  inset: 0;
+  background: #150c04;
+  opacity: 0;
+}
+
+.books-flight-cast {
+  position: absolute;
+  inset-block: 0;
+  transform-origin: 0 50%;
+  border-radius: 5px;
+  box-shadow: 9px 18px 26px rgba(21, 7, 2, 0.92);
+  opacity: 0;
+}
+
+.books-flight-volume {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.books-flight-shell {
+  position: absolute;
+  inset-block: 0;
+  transform-style: preserve-3d;
+}
+
+.books-flight-fore,
+.books-flight-foot {
+  position: absolute;
+  border-radius: 2px;
+  box-shadow: inset 0 0 6px rgba(41, 20, 9, 0.45);
+}
+
+.books-flight-fore {
+  top: 4px;
+  bottom: 4px;
+  left: 100%;
+  width: var(--books-flight-depth, 24px);
+  transform-origin: left center;
+  transform: rotateY(90deg);
+  background: repeating-linear-gradient(
+    90deg,
+    #f5ebd5,
+    #e3d5ba 1px,
+    #bcad92 2px,
+    #f5ecda 3px
+  );
+  border-inline: 2.5px solid #52331b;
+}
+
+.books-flight-foot {
+  left: 4px;
+  right: 4px;
+  top: 100%;
+  height: var(--books-flight-depth, 24px);
+  transform-origin: center top;
+  transform: rotateX(-90deg);
+  background: repeating-linear-gradient(
+    #f9f1de,
+    #cfc3ae 1px,
+    #bbae91 2px,
+    #f8f4e4 3px
+  );
+  border: 2px solid #6e5031;
+}
+
+.books-flight-page-bed {
+  position: absolute;
+  inset: 0;
+  border-radius: 0 5px 5px 0;
+  overflow: hidden;
+  box-shadow: inset 4px 0 12px rgba(42, 26, 12, 0.16);
+}
+
+.books-flight-oblique {
+  position: absolute;
+  inset: 0;
+  border-radius: 0 5px 5px 0;
+  background: linear-gradient(90deg, rgba(41, 25, 9, 0.56), transparent 82%);
+  transform-origin: left center;
+  transform: translateZ(0.1px);
+}
+
+.books-flight-board {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.books-flight-jacket,
+.books-flight-lining {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.books-flight-jacket {
+  border-radius: 4px 2px 2px 4px;
+  overflow: hidden;
+  box-shadow:
+    inset 3px 0 5px rgba(0, 0, 0, 0.25),
+    inset -1px 1px 0 rgba(255, 255, 255, 0.34),
+    0 5px 14px rgba(41, 19, 0, 0.44);
+  transform: translateZ(0.2px);
+}
+
+.books-flight-jacket-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+}
+
+.books-flight-lining {
+  transform: rotateY(180deg) translateZ(0.5px);
+  border-radius: 5px 0 0 5px;
+  overflow: hidden;
+  background-color: var(--books-binding-base, #70442c);
+  box-shadow: var(--books-board-bevel, none);
+}
+
+.books-flight-lining-paper {
+  position: absolute;
+  inset: 5px 0 5px 6px;
+  border-radius: 2px 0 0 2px;
+  box-shadow: inset -6px 0 14px rgba(45, 32, 18, 0.16);
+}
+
+.books-flight-board-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(98, 66, 35, 0.38), rgba(39, 22, 4, 0.9));
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   5. Geometric Page-Curl Overlay
+   -------------------------------------------------------------------------- */
+
+.books-curl-root {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  pointer-events: none;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.books-curl-layer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.books-curl-pane {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.books-curl-snapshot-clip {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.books-curl-snapshot-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: block;
+  background: transparent;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+
+.books-curl-band {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 50%;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.books-curl-sheet {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  overflow: hidden;
+  will-change: transform;
+}
+
+/* --------------------------------------------------------------------------
+   6. Reduced Motion Accessibility Fallbacks
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .books-shelf-slot {
+    perspective: none;
+  }
+
+  .books-slab-fore,
+  .books-slab-head,
+  .books-slab-tail,
+  .books-slab-spine,
+  .books-slab-back {
+    display: none;
+  }
+
+  .books-shelf-cover-3d,
+  .books-contact-shadow,
+  .books-leaf-edge::before,
+  .books-leaf-edge::after,
+  .books-bookmark-ribbon {
+    transition: none !important;
+  }
+
+  .books-shelf-slot.is-hovered .books-shelf-cover-3d {
+    transform: translateY(-2px);
+  }
+}

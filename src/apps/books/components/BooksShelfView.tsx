@@ -179,7 +179,8 @@ export function BooksShelfView({
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full overflow-hidden"
+      data-dark={isDarkMode ? "true" : undefined}
+      className="books-cabinet-frame relative h-full w-full overflow-hidden"
       style={WOOD_SHELF_BG}
     >
       {/* Dark-mode dim: above the wood, below books (z-[1]) and toolbar (z-20). */}
@@ -190,6 +191,8 @@ export function BooksShelfView({
           aria-hidden
         />
       )}
+      {/* Recessed wooden cabinet uprights along left/right edges. */}
+      <div className="books-cabinet-uprights" aria-hidden />
       {/* Full-bleed scroller under the floating toolbar. Native overflow only —
           no mask / JS rubber-band. touch-pan-y pans under page touch-action:none. */}
       <div
@@ -224,12 +227,12 @@ export function BooksShelfView({
                 style={{ paddingTop: SHELF_TOOLBAR_CLEARANCE }}
               >
                 {rows.map((row, rowIndex) => (
-                  <div key={rowIndex} className="relative">
+                  <div key={rowIndex} className="books-shelf-bay relative">
                     {/* Books stand on the shelf, their base resting halfway down
                         the upper face (negative margin overlaps the ledge by half
                         the 12px face); z-[1] keeps books in front of that face. */}
                     <div
-                      className="relative z-[1] flex items-end gap-5"
+                      className="books-shelf-bay-books relative z-[1] flex items-end gap-5"
                       style={{
                         paddingLeft: SHELF_GUTTER,
                         paddingRight: SHELF_GUTTER,
@@ -255,8 +258,15 @@ export function BooksShelfView({
                 ))}
                 {/* Empty shelves so the bookcase fills the viewport */}
                 {Array.from({ length: emptyRowCount }).map((_, i) => (
-                  <div key={`empty-${i}`} className="relative" aria-hidden>
-                    <div style={{ minHeight: 168, marginBottom: -6 }} />
+                  <div
+                    key={`empty-${i}`}
+                    className="books-shelf-bay relative"
+                    aria-hidden
+                  >
+                    <div
+                      className="books-shelf-bay-books"
+                      style={{ minHeight: 168, marginBottom: -6 }}
+                    />
                     <WoodShelfLedge isDark={isDarkMode} />
                   </div>
                 ))}

@@ -59,13 +59,15 @@ export interface BooksLibraryEntry {
 
 /**
  * Page-space rect of the cover that was clicked on the shelf. Used to drive the
- * "zoom into the cover" open transition from the exact book that was tapped.
+ * 3D open-book transition from the exact book (and hover tilt) that was tapped.
  */
 export interface BookOriginRect {
   top: number;
   left: number;
   width: number;
   height: number;
+  /** Optional 16-element matrix3d from the hovered 3D shelf cover. */
+  pose?: number[];
 }
 
 interface UseBooksLogicProps {
