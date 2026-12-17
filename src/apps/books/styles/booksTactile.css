@@ -433,6 +433,18 @@
   );
 }
 
+.books-reader-shell[data-spread="1"][data-rtl="true"] .books-binding-frame,
+.books-volume[data-spread="1"][data-rtl="true"] .books-binding-frame {
+  background-image: linear-gradient(
+    270deg,
+    var(--books-binding-spine-lo, rgba(41, 17, 5, 0.5)),
+    var(--books-binding-spine-hi, rgba(228, 167, 107, 0.28)) 3%,
+    transparent 36%,
+    transparent 96%,
+    var(--books-binding-edge, rgba(42, 16, 5, 0.36))
+  );
+}
+
 /* Inner paper surface inset inside the leather binding rim and stacked edges. */
 .books-paper-well {
   position: absolute;
@@ -447,13 +459,16 @@
 
 .books-volume[data-spread="1"]:not([data-material="glass"]) .books-paper-well {
   inset: var(--books-top-rim) var(--books-rail) var(--books-rim) var(--books-hinge);
+  border-top-left-radius: var(--books-single-corner-radius, 1.5px);
   border-bottom-left-radius: var(--books-single-corner-radius, 1.5px);
 }
 
 .books-volume[data-spread="1"][data-rtl="true"]:not([data-material="glass"])
   .books-paper-well {
   inset: var(--books-top-rim) var(--books-hinge) var(--books-rim) var(--books-rail);
+  border-top-left-radius: 1.5px;
   border-bottom-left-radius: 1.5px;
+  border-top-right-radius: var(--books-single-corner-radius, 1.5px);
   border-bottom-right-radius: var(--books-single-corner-radius, 1.5px);
 }
 
@@ -530,6 +545,19 @@
 .books-volume[data-spread="1"][data-rtl="true"] .books-leaf-edge::before {
   --books-depth-x: calc(
     var(--books-stack-width) * (0.48 + 0.52 * var(--books-unread))
+  );
+}
+
+/* Double-page RTL books progress right-to-left, so unread stack is on the left. */
+.books-volume[data-spread="2"][data-rtl="true"] .books-leaf-edge::before {
+  --books-depth-x: calc(
+    var(--books-stack-width) * (0.48 + 0.52 * var(--books-unread))
+  );
+}
+
+.books-volume[data-spread="2"][data-rtl="true"] .books-leaf-edge::after {
+  --books-depth-x: calc(
+    var(--books-stack-width) * (0.48 + 0.52 * var(--books-read))
   );
 }
 
@@ -638,6 +666,11 @@
 .books-bookmark-ribbon[data-active="true"] {
   height: 36px;
   opacity: 1;
+}
+
+.books-volume[data-rtl="true"] .books-bookmark-ribbon {
+  right: auto;
+  left: 18px;
 }
 
 /* --------------------------------------------------------------------------

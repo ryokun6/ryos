@@ -552,6 +552,9 @@ export const BooksReaderPane = forwardRef<
     creator: string | null;
   }>({ title: null, creator: null });
   const publisherPageDirectionRef = useRef<"ltr" | "rtl">("ltr");
+  const [publisherPageDirection, setPublisherPageDirection] = useState<
+    "ltr" | "rtl"
+  >("ltr");
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   // Raw preferences; application uses resolved (language-gated) values below.
@@ -798,6 +801,9 @@ export const BooksReaderPane = forwardRef<
   );
   const overlayBackground = getReadingOverlayBackground(palette);
   const isVerticalText = effectiveTextLayout === "vertical";
+  const isRtlBook =
+    resolveEpubPageDirection(effectiveTextLayout, publisherPageDirection) ===
+    "rtl";
   const sideClearance = clampBooksGutter(settings.gutterPx);
   const tactileFinish = useMemo(
     () => resolveBooksTactileFinish(settings, palette),
@@ -903,6 +909,7 @@ export const BooksReaderPane = forwardRef<
     setBookLanguage(null);
     onBookLanguageChange?.(null);
     publisherPageDirectionRef.current = "ltr";
+    setPublisherPageDirection("ltr");
     appliedTextLayoutRef.current = null;
     activeSectionHrefRef.current = undefined;
     setPageCfis(null);
@@ -1144,10 +1151,12 @@ export const BooksReaderPane = forwardRef<
         bookLanguageRef.current = nextBookLanguage;
         setBookLanguage(nextBookLanguage);
         onBookLanguageChange?.(nextBookLanguage);
-        publisherPageDirectionRef.current = resolveEpubPageDirection(
+        const nextPublisherDirection = resolveEpubPageDirection(
           "book",
           readyBook.package?.metadata?.direction
         );
+        publisherPageDirectionRef.current = nextPublisherDirection;
+        setPublisherPageDirection(nextPublisherDirection);
         const readingLanguage = resolveChineseScriptReadingLanguage(
           resolveEffectiveChineseScript(
             chineseScriptSettingRef.current,
@@ -3136,6 +3145,7 @@ export const BooksReaderPane = forwardRef<
     <div
       data-spread={effectiveSpread}
       data-material={tactileFinish.material}
+      data-rtl={isRtlBook ? "true" : undefined}
       data-macos-titlebar={isMacOSTheme ? "true" : undefined}
       className={cn(
         "books-reader-shell relative flex h-full w-full flex-col overflow-hidden",
@@ -3160,7 +3170,7 @@ export const BooksReaderPane = forwardRef<
         tabIndex={0}
         data-spread={effectiveSpread}
         data-material={tactileFinish.material}
-        data-rtl={isVerticalText ? "true" : undefined}
+        data-rtl={isRtlBook ? "true" : undefined}
         className="books-volume relative z-[1] min-h-0 flex-1 w-full overflow-hidden outline-none"
         onPointerDown={handleMarginPointerDown}
         onMouseMove={(event) => {
