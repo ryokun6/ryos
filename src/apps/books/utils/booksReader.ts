@@ -933,6 +933,9 @@ export function buildFontFaceCss(origin: string): string {
 `.trim();
 }
 
+/** Minimum epub.js render-host width (px) at which two-page spreads activate. */
+export const BOOKS_SPREAD_MIN_WIDTH = 560;
+
 /** Map the column-mode setting to an epub.js spread value. */
 export function columnModeToSpread(
   columnMode: BooksReaderSettings["columnMode"]
@@ -946,6 +949,34 @@ export function columnModeToSpread(
     default:
       return "auto";
   }
+}
+
+/**
+ * Resolve the actual displayed spread count (`1` or `2`) matching epub.js's
+ * paginated layout. epub.js's `Layout.calculate()` switches to a single column
+ * (`divisor = 1`) whenever the render host is narrower than `minSpreadWidth`,
+ * even when `columnMode` is `"double"` (`spread: "always"`).
+ */
+export function resolveEffectiveSpread({
+  columnMode,
+  isVerticalText,
+  renderHostWidth,
+  layoutDivisor,
+  minSpreadWidth = BOOKS_SPREAD_MIN_WIDTH,
+}: {
+  columnMode: BooksReaderSettings["columnMode"];
+  isVerticalText?: boolean;
+  renderHostWidth: number;
+  layoutDivisor?: number | null;
+  minSpreadWidth?: number;
+}): 1 | 2 {
+  if (isVerticalText || columnMode === "single") {
+    return 1;
+  }
+  if (layoutDivisor === 1 || layoutDivisor === 2) {
+    return layoutDivisor;
+  }
+  return renderHostWidth >= minSpreadWidth ? 2 : 1;
 }
 
 /** Deterministic pastel-ish spine color for a fallback cover, from a string. */

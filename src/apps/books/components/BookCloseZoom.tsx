@@ -7,10 +7,11 @@ import {
   type RefObject,
 } from "react";
 import { motion } from "motion/react";
-import type { BooksReaderSettings } from "@/stores/useBooksStore";
+import { clampBooksGutter, type BooksReaderSettings } from "@/stores/useBooksStore";
 import { useThemeStore } from "@/stores/useThemeStore";
 import {
   getReadingOverlayBackground,
+  resolveEffectiveSpread,
   resolveOsAccentBaseHex,
   resolveReadingPalette,
 } from "../utils/booksReader";
@@ -31,14 +32,14 @@ import type {
 const cssEscape = (value: string): string =>
   value.replace(/(["\\])/g, "\\$1");
 
-const SPREAD_MIN_WIDTH = 560;
-
 interface BookCloseZoomProps {
   entry: BooksLibraryEntry;
   /** The Books window content box; the overlay is absolutely placed within it. */
   containerRef: RefObject<HTMLDivElement | null>;
   settings: BooksReaderSettings;
   osIsDark: boolean;
+  /** Top inset (px) reserved for the macOS window titlebar above the open book. */
+  topInset?: number;
   progressPct?: number;
   onDone: () => void;
 }
@@ -55,6 +56,7 @@ export function BookCloseZoom({
   containerRef,
   settings,
   osIsDark,
+  topInset = 0,
   progressPct = 0,
   onDone,
 }: BookCloseZoomProps) {
@@ -103,7 +105,12 @@ export function BookCloseZoom({
       return;
     }
     const cRect = container.getBoundingClientRect();
-    setFull({ top: 0, left: 0, width: cRect.width, height: cRect.height });
+    setFull({
+      top: topInset,
+      left: 0,
+      width: cRect.width,
+      height: Math.max(1, cRect.height - topInset),
+    });
 
     let raf = 0;
 
@@ -134,10 +141,10 @@ export function BookCloseZoom({
         // Synchronize full viewport dimensions with the exact same frame as target
         // measurement so closing coordinates cannot drift if the window settled.
         setFull({
-          top: 0,
+          top: topInset,
           left: 0,
           width: containerRect.width,
-          height: containerRect.height,
+          height: Math.max(1, containerRect.height - topInset),
         });
         if (el && rect && rect.width > 0 && rect.height > 0) {
           const viewport = scroller().getBoundingClientRect();
@@ -149,7 +156,7 @@ export function BookCloseZoom({
             el.style.opacity = "0";
             hiddenDestElRef.current = el;
             setTarget({
-              top: rect.top - containerRect.top,
+              top: rect.top - containerRect.top - topInset,
               left: rect.left - containerRect.left,
               width: rect.width,
               height: rect.height,
@@ -247,12 +254,14 @@ export function BookCloseZoom({
 
   if (!full) return null;
 
-  const spread: 1 | 2 =
-    settings.columnMode === "single"
-      ? 1
-      : settings.columnMode === "double" || full.width >= SPREAD_MIN_WIDTH
-        ? 2
-        : 1;
+  const estimatedRenderHostWidth = Math.max(
+    0,
+    full.width - 2 * clampBooksGutter(settings.gutterPx) - (finish.isTransparentGlass ? 0 : 24)
+  );
+  const spread = resolveEffectiveSpread({
+    columnMode: settings.columnMode,
+    renderHostWidth: estimatedRenderHostWidth,
+  });
 
   // Before the shelf target resolves, hold an opaque page-colored veil so the
   // newly mounted shelf never flashes before the book folds shut.
@@ -260,8 +269,8 @@ export function BookCloseZoom({
     return (
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-50"
-        style={{ backgroundColor: overlayBackground }}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-50"
+        style={{ top: full.top, backgroundColor: overlayBackground }}
       />
     );
   }
@@ -269,21 +278,26 @@ export function BookCloseZoom({
   // Destination book is visible on the shelf: play the 3D hardcover close flight.
   if (target) {
     return (
-      <BookFlightOverlay
-        direction="close"
-        entry={entry}
-        coverInfo={coverInfo}
-        coverLoading={coverLoading}
-        originRect={target}
-        viewportWidth={full.width}
-        viewportHeight={full.height}
-        spread={spread}
-        progressPct={progressPct}
-        isDarkShelf={osIsDark}
-        finish={finish}
-        overlayBackground={overlayBackground}
-        onComplete={finishClose}
-      />
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-50 overflow-hidden"
+        style={{ top: full.top }}
+      >
+        <BookFlightOverlay
+          direction="close"
+          entry={entry}
+          coverInfo={coverInfo}
+          coverLoading={coverLoading}
+          originRect={target}
+          viewportWidth={full.width}
+          viewportHeight={full.height}
+          spread={spread}
+          progressPct={progressPct}
+          isDarkShelf={osIsDark}
+          finish={finish}
+          overlayBackground={overlayBackground}
+          onComplete={finishClose}
+        />
+      </div>
     );
   }
 
@@ -291,8 +305,8 @@ export function BookCloseZoom({
   return (
     <motion.div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-50 overflow-hidden"
-      style={{ backgroundColor: overlayBackground }}
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-50 overflow-hidden"
+      style={{ top: full.top, backgroundColor: overlayBackground }}
       initial={{ opacity: 1 }}
       animate={{ opacity: 0 }}
       transition={{ duration: 0.24, ease: "easeOut" }}

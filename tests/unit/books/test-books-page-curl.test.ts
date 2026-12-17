@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
 import {
   computeDragCurlSlope,
   computePageCurlGeometry,
@@ -6,7 +7,16 @@ import {
   evaluateTapCurlCurve,
   shouldCompleteCurlDrag,
 } from "../../../src/apps/books/utils/booksPageCurl";
-import { resolveSameChapterPeekOffset } from "../../../src/apps/books/utils/booksPageSnapshot";
+import {
+  inlineSnapshotStylesheets,
+  mountSnapshotIntoIframe,
+  resolveSameChapterPeekOffset,
+  type EpubPageSnapshot,
+} from "../../../src/apps/books/utils/booksPageSnapshot";
+import {
+  BOOKS_SPREAD_MIN_WIDTH,
+  resolveEffectiveSpread,
+} from "../../../src/apps/books/utils/booksReader";
 
 describe("Books geometric page-curl engine", () => {
   test("hides curl layers at rest (t = 0) and completion (t = 1)", () => {
@@ -240,5 +250,197 @@ describe("Books geometric page-curl engine", () => {
         1
       )
     ).toBeNull();
+  });
+
+  test("inlines link stylesheets, insertRule styles, and text-size-adjust guard into snapshots", () => {
+    const win = new Window();
+    try {
+      const doc = win.document as unknown as Document;
+      doc.open();
+      doc.write(
+        '<!DOCTYPE html><html><head>' +
+          '<link rel="stylesheet" href="blob:http://localhost/book.css" />' +
+          '<style id="epubjs-inserted-css-"></style>' +
+          '<style id="epubjs-inserted-css-default">body{font-family:Georgia !important;}</style>' +
+          "</head><body><p>Hello</p></body></html>"
+      );
+      doc.close();
+
+      const linkEl = doc.querySelector("link")!;
+      Object.defineProperty(linkEl, "sheet", {
+        configurable: true,
+        value: {
+          cssRules: [
+            { cssText: "body { font-size: 1.15em; }" },
+            { cssText: "p { text-indent: 1em; }" },
+          ],
+        },
+      });
+
+      const emptyStyleEl = doc.getElementById("epubjs-inserted-css-")!;
+      Object.defineProperty(emptyStyleEl, "sheet", {
+        configurable: true,
+        value: {
+          cssRules: [{ cssText: "img { max-width: 400px !important; }" }],
+        },
+      });
+
+      const cloned = doc.documentElement.cloneNode(true) as HTMLElement;
+      inlineSnapshotStylesheets(doc, cloned);
+
+      // Async <link> stylesheet is replaced by a synchronous inline <style>.
+      expect(cloned.querySelector("link")).toBeNull();
+      const inlinedLink = cloned.querySelector(
+        'style[data-books-inlined-link="true"]'
+      );
+      expect(inlinedLink?.textContent).toContain("font-size: 1.15em");
+      expect(inlinedLink?.textContent).toContain("text-indent: 1em");
+
+      // Empty <style> populated via insertRule() has its live rules materialized.
+      const materialized = cloned.querySelector("#epubjs-inserted-css-");
+      expect(materialized?.textContent).toContain("max-width: 400px !important");
+
+      // Text-size-adjust guard is present so mobile/WebKit never inflates snapshots.
+      const guard = cloned.querySelector(
+        'style[data-books-snapshot-guard="true"]'
+      );
+      expect(guard?.textContent).toContain("-webkit-text-size-adjust:100%");
+    } finally {
+      void win.close();
+    }
+  });
+
+  test("mountSnapshotIntoIframe promotes BackCompat targets to CSS1Compat and deduplicates FontFaces", () => {
+    const win = new Window();
+    try {
+      const srcDoc = win.document as unknown as Document;
+      srcDoc.open();
+      srcDoc.write("<!DOCTYPE html><html><head></head><body><p>Page</p></body></html>");
+      srcDoc.close();
+      const clonedRoot = srcDoc.documentElement.cloneNode(true) as HTMLElement;
+
+      let wroteHtml = "";
+      let dstCompatMode: "BackCompat" | "CSS1Compat" = "BackCompat";
+      const addedFaces: FontFace[] = [];
+      const dstDoc = {
+        get compatMode() {
+          return dstCompatMode;
+        },
+        documentElement: srcDoc.createElement("html"),
+        open() {},
+        write(html: string) {
+          wroteHtml = html;
+          if (html.includes("<!DOCTYPE html>")) dstCompatMode = "CSS1Compat";
+        },
+        close() {},
+        importNode(node: Node) {
+          return node;
+        },
+        replaceChild(next: Node) {
+          this.documentElement = next as HTMLElement;
+          return next;
+        },
+        appendChild(next: Node) {
+          this.documentElement = next as HTMLElement;
+          return next;
+        },
+        fonts: {
+          forEach(cb: (face: FontFace) => void) {
+            addedFaces.forEach(cb);
+          },
+          add(face: FontFace) {
+            addedFaces.push(face);
+          },
+        },
+      };
+
+      const fakeIframe = {
+        contentDocument: dstDoc,
+        style: { width: "", height: "", transform: "" },
+      } as unknown as HTMLIFrameElement;
+      const fakeClip = {
+        style: { display: "", left: "", top: "", width: "", height: "" },
+      } as unknown as HTMLElement;
+
+      const face1 = {
+        family: "EB Garamond",
+        weight: "400",
+        style: "normal",
+        stretch: "normal",
+        unicodeRange: "U+0-10FFFF",
+        status: "loaded",
+      } as unknown as FontFace;
+      const face1Duplicate = { ...face1 } as unknown as FontFace;
+
+      const snapshot: EpubPageSnapshot = {
+        clonedRoot,
+        compatMode: "CSS1Compat",
+        loadedFontFaces: [face1, face1Duplicate],
+        clipLeft: 24,
+        clipTop: 16,
+        clipWidth: 640,
+        clipHeight: 480,
+        offsetX: -640,
+        offsetY: 0,
+        iframeWidth: 1920,
+        iframeHeight: 480,
+        pageDelta: 640,
+      };
+
+      expect(mountSnapshotIntoIframe(fakeIframe, fakeClip, snapshot, 320)).toBe(
+        true
+      );
+      expect(wroteHtml).toContain("<!DOCTYPE html>");
+      expect(dstCompatMode).toBe("CSS1Compat");
+      expect(addedFaces).toHaveLength(1);
+      expect(fakeClip.style.left).toBe("-296.00px");
+      expect(fakeIframe.style.transform).toBe("translate3d(-640.00px,0.00px,0)");
+    } finally {
+      void win.close();
+    }
+  });
+
+  test("resolveEffectiveSpread collapses double column mode to single when narrow or epub.js reports divisor 1", () => {
+    // Narrow host with columnMode = "double" must resolve to 1 (no center gutter over single-column text).
+    expect(
+      resolveEffectiveSpread({
+        columnMode: "double",
+        renderHostWidth: BOOKS_SPREAD_MIN_WIDTH - 40,
+      })
+    ).toBe(1);
+
+    // Wide host with columnMode = "double" resolves to 2.
+    expect(
+      resolveEffectiveSpread({
+        columnMode: "double",
+        renderHostWidth: BOOKS_SPREAD_MIN_WIDTH + 40,
+      })
+    ).toBe(2);
+
+    // Explicit epub.js layoutDivisor = 1 wins even if host width is on the boundary.
+    expect(
+      resolveEffectiveSpread({
+        columnMode: "double",
+        renderHostWidth: BOOKS_SPREAD_MIN_WIDTH,
+        layoutDivisor: 1,
+      })
+    ).toBe(1);
+
+    // Single column mode and vertical text always stay 1 even if wide or divisor = 2.
+    expect(
+      resolveEffectiveSpread({
+        columnMode: "single",
+        renderHostWidth: 1200,
+        layoutDivisor: 2,
+      })
+    ).toBe(1);
+    expect(
+      resolveEffectiveSpread({
+        columnMode: "double",
+        isVerticalText: true,
+        renderHostWidth: 1200,
+        layoutDivisor: 2,
+      })
+    ).toBe(1);
   });
 });

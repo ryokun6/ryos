@@ -31,7 +31,7 @@ export interface PageCurlGeometryInput {
    * True when unfolding a single page back from the binding edge (e.g.
    * turning to the previous page in portrait / single-page mode).
    */
-  returning: boolean;
+  returning?: boolean;
 }
 
 export interface PageCurlGeometry {
@@ -111,7 +111,8 @@ function toPolygonClipPath(
 export function computePageCurlGeometry(
   input: PageCurlGeometryInput
 ): PageCurlGeometry {
-  const { width: W, height: H, edge, spread, returning } = input;
+  const { width: W, height: H, edge, spread } = input;
+  const returning = Boolean(input.returning);
   const w = spread ? W / 2 : W;
   const D = Math.ceil(Math.hypot(w, H)) + 4;
   const rad = Math.min(78, w * 0.15);

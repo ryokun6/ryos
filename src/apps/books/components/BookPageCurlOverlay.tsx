@@ -661,6 +661,33 @@ export const BookPageCurlOverlay = forwardRef<
 
       if (complete && commitNavigation) {
         lastTurnAtRef.current = performance.now();
+        // Freeze the unpeeled outgoing spread half & leaf over the viewport
+        // while keeping the peeled preview visible so epub.js can navigate
+        // underneath without flashing the incoming spread onto the left half.
+        const root = rootRef.current;
+        const staticHalf = staticHalfRef.current;
+        const outgoing = outgoingRef.current;
+        if (root && staticHalf && outgoing && active.hasOutgoingSnapshot) {
+          const W = root.clientWidth;
+          const H = root.clientHeight;
+          const isSpread = spreadRef.current === 2;
+          if (W >= 2 && H >= 2) {
+            const geom = computePageCurlGeometry({
+              t: active.pos,
+              slope: active.slope,
+              dir: active.dir,
+              edge: active.edge,
+              width: W,
+              height: H,
+              spread: isSpread,
+            });
+            if (geom.visible) {
+              staticHalf.style.display = isSpread ? "block" : "none";
+              outgoing.style.display = "block";
+              outgoing.style.clipPath = geom.keptClipPath;
+            }
+          }
+        }
         Promise.resolve(commitNavigation())
           .then((incoming) => startGlide(incoming ?? null))
           .catch(() => startGlide(null));
@@ -734,7 +761,7 @@ export const BookPageCurlOverlay = forwardRef<
           <iframe
             ref={staticFrameRef}
             title="Book page static half"
-            src="about:blank"
+            srcDoc="<!DOCTYPE html><html><head></head><body></body></html>"
             sandbox="allow-same-origin"
             tabIndex={-1}
             className="books-curl-snapshot-frame"
@@ -757,7 +784,7 @@ export const BookPageCurlOverlay = forwardRef<
           <iframe
             ref={previewFrameRef}
             title="Book page drag preview"
-            src="about:blank"
+            srcDoc="<!DOCTYPE html><html><head></head><body></body></html>"
             sandbox="allow-same-origin"
             tabIndex={-1}
             className="books-curl-snapshot-frame"
@@ -780,7 +807,7 @@ export const BookPageCurlOverlay = forwardRef<
           <iframe
             ref={outgoingFrameRef}
             title="Book outgoing page"
-            src="about:blank"
+            srcDoc="<!DOCTYPE html><html><head></head><body></body></html>"
             sandbox="allow-same-origin"
             tabIndex={-1}
             className="books-curl-snapshot-frame"
@@ -826,7 +853,7 @@ export const BookPageCurlOverlay = forwardRef<
             <iframe
               ref={sheetFrameRef}
               title="Book curled page reverse"
-              src="about:blank"
+              srcDoc="<!DOCTYPE html><html><head></head><body></body></html>"
               sandbox="allow-same-origin"
               tabIndex={-1}
               className="books-curl-snapshot-frame"
