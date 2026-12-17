@@ -146,8 +146,9 @@ import { Sounds, useSound } from "@/hooks/useSound";
 import { useChatSynth } from "@/hooks/useChatSynth";
 import { useTerminalSounds } from "@/hooks/useTerminalSounds";
 import {
-  BOOKS_EDGE_TAP_RATIO,
+  edgeSideToTurnDirection,
   resolveBooksEdgeTapDirection,
+  resolveBooksOuterEdgeSide,
 } from "../utils/booksEdgeTap";
 import {
   resolveBooksSwipeDirection,
@@ -1861,6 +1862,7 @@ export const BooksReaderPane = forwardRef<
     effectiveChineseScript,
     bookLanguage,
     settings.customThemeTransparent,
+    settings.fontSizePct,
     settings.lineHeight,
     // Live OS accent seed — page colors track wallpaper/Control Panels changes.
     accentBaseHex,
@@ -2107,17 +2109,15 @@ export const BooksReaderPane = forwardRef<
         return;
       }
       const rect = host.getBoundingClientRect();
-      if (hostY < TOP_CLEARANCE || hostY > rect.height - FOOTER_HEIGHT) {
+      if (hostY < 0 || hostY > rect.height) {
         setHoverSide(null);
         return;
       }
-      const edgeWidth = rect.width * BOOKS_EDGE_TAP_RATIO;
-      const side =
-        hostX <= edgeWidth
-          ? "left"
-          : hostX >= rect.width - edgeWidth
-            ? "right"
-            : null;
+      const side = resolveBooksOuterEdgeSide({
+        xInHost: hostX,
+        hostWidth: rect.width,
+        sideClearance,
+      });
       if (!side) {
         setHoverSide(null);
         return;
@@ -2127,21 +2127,14 @@ export const BooksReaderPane = forwardRef<
           textLayoutSettingRef.current,
           bookLanguageRef.current
         ) === "vertical";
-      const direction =
-        side === "left"
-          ? isVertical
-            ? "next"
-            : "prev"
-          : isVertical
-            ? "prev"
-            : "next";
+      const direction = edgeSideToTurnDirection(side, isVertical);
       const canTurn =
         direction === "prev"
           ? navigationStateRef.current.canGoPreviousPage
           : navigationStateRef.current.canGoNextPage;
       setHoverSide(canTurn ? side : null);
     },
-    [supportsHover]
+    [sideClearance, supportsHover]
   );
   const clearEdgeHover = useCallback(() => setHoverSide(null), []);
 
@@ -2950,16 +2943,25 @@ export const BooksReaderPane = forwardRef<
   const marginDragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => marginDragCleanupRef.current?.(), []);
 
-  // Desktop margin drag-curl: grabbing the outer paper margin (outside the
-  // selectable EPUB iframe) lets desktop users physically peel and curl a page.
+  // Outer-edge tap & drag-curl: tapping, clicking, or dragging anywhere along
+  // the outer edges of the book (leather binding surround, stacked leaf edges,
+  // paper padding, and corners outside the EPUB iframe) turns the page or peels
+  // the corner live for mouse, touch, and pen pointers.
   const handleMarginPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       marginDragCleanupRef.current?.();
-      if (!isReady || event.pointerType !== "mouse" || event.button !== 0) {
+      if (!isReady || !event.isPrimary) {
+        return;
+      }
+      if (event.pointerType === "mouse" && event.button !== 0) {
         return;
       }
       const target = event.target as Element | null;
-      if (target?.closest("button, input, a, [role='toolbar'], [role='dialog']")) {
+      if (
+        target?.closest(
+          "button, input, a, [role='toolbar'], [role='dialog'], .resize-handle"
+        )
+      ) {
         return;
       }
       const host = viewportRef.current;
@@ -2967,18 +2969,11 @@ export const BooksReaderPane = forwardRef<
       const hostRect = host.getBoundingClientRect();
       const xInHost = event.clientX - hostRect.left;
       const yInHost = event.clientY - hostRect.top;
-      if (yInHost < TOP_CLEARANCE || yInHost > hostRect.height - FOOTER_HEIGHT) {
-        return;
-      }
-      // Only handle drags started in the outer page margin strips so text
-      // selection inside the EPUB iframe is never intercepted.
-      const marginZone = Math.max(sideClearance + 14, 34);
-      const side =
-        xInHost <= marginZone
-          ? "left"
-          : xInHost >= hostRect.width - marginZone
-            ? "right"
-            : null;
+      const side = resolveBooksOuterEdgeSide({
+        xInHost,
+        hostWidth: hostRect.width,
+        sideClearance,
+      });
       if (!side) return;
 
       const isVertical =
@@ -2986,14 +2981,7 @@ export const BooksReaderPane = forwardRef<
           textLayoutSettingRef.current,
           bookLanguageRef.current
         ) === "vertical";
-      const turnDir: "next" | "prev" =
-        side === "right"
-          ? isVertical
-            ? "prev"
-            : "next"
-          : isVertical
-            ? "next"
-            : "prev";
+      const turnDir = edgeSideToTurnDirection(side, isVertical);
       const nav = navigationStateRef.current;
       const canTurn =
         turnDir === "prev" ? nav.canGoPreviousPage : nav.canGoNextPage;
@@ -3010,16 +2998,17 @@ export const BooksReaderPane = forwardRef<
       let lastX = startX;
       let lastTime = event.timeStamp;
       let velocity = 0;
-      let dragged = false;
+      let dragState = 0; // 0 = tap candidate, 1 = active curl drag
 
       const onMove = (moveEvent: PointerEvent) => {
+        if (moveEvent.pointerId !== event.pointerId) return;
         const dx = moveEvent.clientX - startX;
         const dy = moveEvent.clientY - startY;
         const travel = -dx * physicalDir;
-        if (!dragged) {
+        if (dragState === 0) {
           if (Math.abs(dx) < 6) return;
           if (travel <= 0) return;
-          dragged = true;
+          dragState = 1;
           const outgoingSnapshot = captureCurrentPageSnapshot();
           const peekSnapshot = outgoingSnapshot
             ? createSameChapterPeekSnapshot(outgoingSnapshot, physicalDir)
@@ -3080,16 +3069,21 @@ export const BooksReaderPane = forwardRef<
       };
 
       const onEnd = (endEvent: PointerEvent) => {
+        if (endEvent.pointerId !== pointerId) return;
         detach();
 
-        if (!dragged) {
-          if (endEvent.type === "pointerup") {
+        const dx = endEvent.clientX - startX;
+        const dy = endEvent.clientY - startY;
+
+        if (dragState === 0) {
+          // Allow forgiving taps along the outer edge (even with slight jitter),
+          // while skipping accidental long drags in the opposite direction.
+          if (endEvent.type === "pointerup" && Math.hypot(dx, dy) <= 18) {
             turnPage(turnDir, yRatio);
           }
           return;
         }
 
-        const dx = endEvent.clientX - startX;
         const travel = Math.max(0, -dx * physicalDir);
         const pos = Math.min(1, travel / Math.max(1, hostRect.width));
         const releaseVel =
@@ -3128,27 +3122,38 @@ export const BooksReaderPane = forwardRef<
     ]
   );
 
-  const volumeStyle = useMemo(
+  const shellStyle = useMemo(
     () =>
       buildTactileStyle(tactileFinish, progressPct, {
-        backgroundColor: palette.background,
+        backgroundColor: tactileFinish.isTransparentGlass
+          ? "transparent"
+          : (tactileFinish.cssVars["--books-binding-base"] ?? palette.background),
       }),
     [palette.background, progressPct, tactileFinish]
   );
 
   return (
     <div
+      data-spread={effectiveSpread}
+      data-material={tactileFinish.material}
+      data-macos-titlebar={isMacOSTheme ? "true" : undefined}
       className={cn(
-        "relative flex h-full w-full flex-col overflow-hidden",
+        "books-reader-shell relative flex h-full w-full flex-col overflow-hidden",
         // Transparent custom background: the reader shell (including the top
         // titlebar region) becomes one continuous frosted pane under Aqua Glass.
         palette.background === "transparent" && "books-reader-glass"
       )}
-      style={{ backgroundColor: palette.background }}
+      style={shellStyle}
     >
-      {/* Keep the macOS window titlebar strip cleanly in the reading background
-          color, leaving the tactile book frame, leaf edges, and gutter below it. */}
-      {isMacOSTheme && <div className="h-6 shrink-0" aria-hidden />}
+      {/* Tactile outer leather / bookcloth binding frame spanning behind both
+          the macOS titlebar strip and the open book volume for a seamless blend. */}
+      {!tactileFinish.isTransparentGlass && (
+        <div className="books-binding-frame" aria-hidden />
+      )}
+
+      {/* Reserve the 24px macOS titlebar strip over the continuous binding
+          background, keeping the paper well, leaf edges, and curl below it. */}
+      {isMacOSTheme && <div className="relative z-[1] h-6 shrink-0" aria-hidden />}
 
       <div
         ref={viewportRef}
@@ -3156,8 +3161,7 @@ export const BooksReaderPane = forwardRef<
         data-spread={effectiveSpread}
         data-material={tactileFinish.material}
         data-rtl={isVerticalText ? "true" : undefined}
-        className="books-volume relative min-h-0 flex-1 w-full overflow-hidden outline-none"
-        style={volumeStyle}
+        className="books-volume relative z-[1] min-h-0 flex-1 w-full overflow-hidden outline-none"
         onPointerDown={handleMarginPointerDown}
         onMouseMove={(event) => {
           const rect = viewportRef.current?.getBoundingClientRect();
@@ -3166,13 +3170,9 @@ export const BooksReaderPane = forwardRef<
         }}
         onMouseLeave={clearEdgeHover}
       >
-      {/* Tactile outer leather / bookcloth binding frame & dynamic chamfered
-          stacked page edges (disabled when custom transparent Aqua Glass is active). */}
+      {/* Dynamic chamfered stacked page edges (disabled for transparent Aqua Glass). */}
       {!tactileFinish.isTransparentGlass && (
-        <>
-          <div className="books-binding-frame" aria-hidden />
-          <div className="books-leaf-edge" aria-hidden />
-        </>
+        <div className="books-leaf-edge" aria-hidden />
       )}
 
       {/* Inner page block holding the live epub.js surface, paper grain,
@@ -3218,9 +3218,10 @@ export const BooksReaderPane = forwardRef<
           overlayBackground={overlayBackground}
         />
 
-      {/* Reading-progress footer — right-aligned percentage, no bar. */}
+      {/* Reading-progress footer — right-aligned percentage, no bar.
+          Pointer-transparent so bottom-corner taps and curls reach the volume. */}
       <div
-        className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-end px-4"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-end px-4"
         style={{ height: FOOTER_HEIGHT }}
       >
         <span

@@ -15,8 +15,11 @@ import {
 } from "../../../src/apps/books/utils/booksPageSnapshot";
 import {
   BOOKS_SPREAD_MIN_WIDTH,
+  buildEpubTheme,
+  getReadingPalette,
   resolveEffectiveSpread,
 } from "../../../src/apps/books/utils/booksReader";
+import { DEFAULT_BOOKS_SETTINGS } from "../../../src/stores/useBooksStore";
 
 describe("Books geometric page-curl engine", () => {
   test("hides curl layers at rest (t = 0) and completion (t = 1)", () => {
@@ -442,5 +445,18 @@ describe("Books geometric page-curl engine", () => {
         layoutDivisor: 2,
       })
     ).toBe(1);
+  });
+
+  test("buildEpubTheme pins width-independent root and body font sizing with text-size-adjust disabled", () => {
+    const rules = buildEpubTheme(
+      { ...DEFAULT_BOOKS_SETTINGS, fontSizePct: 125 },
+      getReadingPalette("paper")
+    );
+    expect(rules.html["font-size"]).toBe("16px !important");
+    expect(rules.html["-webkit-text-size-adjust"]).toBe("100% !important");
+    expect(rules.html["text-size-adjust"]).toBe("100% !important");
+    expect(rules.body["font-size"]).toBe("125% !important");
+    expect(rules.body["-webkit-text-size-adjust"]).toBe("100% !important");
+    expect(rules.body["text-size-adjust"]).toBe("100% !important");
   });
 });

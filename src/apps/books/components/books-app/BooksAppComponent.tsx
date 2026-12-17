@@ -16,6 +16,7 @@ import {
   resolveOsAccentBaseHex,
   resolveReadingPalette,
 } from "../../utils/booksReader";
+import { resolveBooksTactileFinish } from "../../utils/booksTactileTheme";
 import { useBooksLogic } from "../../hooks/useBooksLogic";
 import { BooksMenuBar } from "../BooksMenuBar";
 import { BooksShelfView } from "../BooksShelfView";
@@ -199,31 +200,47 @@ export function BooksAppComponent({
     isDarkMode,
     accentBaseHex
   );
+  const readingFinish = resolveBooksTactileFinish(settings, readingPalette);
 
   if (!isWindowOpen) return null;
 
   const isReading = viewMode === "reader";
   // On the wood shelf, macOS X notitlebar floats white icons + shadow over dark
-  // wood. While a book is open, the titlebar sits over the clean reading
-  // background color, so icon and title contrast follow `readingPalette.isDark`.
-  const isLightTitlebarIcons = isMacOSTheme && (!isReading || readingPalette.isDark);
+  // wood. While a book is open on an opaque theme, the titlebar sits directly
+  // on the dark leather / bookcloth binding frame, so light ivory text & icons
+  // stay crisp; transparent Aqua Glass follows `readingPalette.isDark`.
+  const usesDarkBindingTitlebar =
+    isReading && isMacOSTheme && !readingFinish.isTransparentGlass;
+  const isLightTitlebarIcons =
+    isMacOSTheme &&
+    (!isReading || usesDarkBindingTitlebar || readingPalette.isDark);
   const titleBarIconShadow =
-    isMacOSTheme && !isReading
-      ? "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6))"
+    isMacOSTheme && (!isReading || usesDarkBindingTitlebar)
+      ? usesDarkBindingTitlebar
+        ? "drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35))"
+        : "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6))"
       : undefined;
   const readingTitleBarAppearance =
     isReading && isMacOSTheme
-      ? {
-          background: "transparent",
-          textColor: readingPalette.isDark
-            ? isForeground
-              ? "rgba(255, 255, 255, 0.85)"
-              : "rgba(255, 255, 255, 0.48)"
-            : isForeground
-              ? "rgba(0, 0, 0, 0.72)"
-              : "rgba(0, 0, 0, 0.38)",
-          textShadow: "none",
-        }
+      ? usesDarkBindingTitlebar
+        ? {
+            background: "transparent",
+            textColor: isForeground
+              ? "rgba(255, 248, 236, 0.92)"
+              : "rgba(255, 248, 236, 0.55)",
+            textShadow: "0 1px 1px rgba(0, 0, 0, 0.35)",
+          }
+        : {
+            background: "transparent",
+            textColor: readingPalette.isDark
+              ? isForeground
+                ? "rgba(255, 255, 255, 0.85)"
+                : "rgba(255, 255, 255, 0.48)"
+              : isForeground
+                ? "rgba(0, 0, 0, 0.72)"
+                : "rgba(0, 0, 0, 0.38)",
+            textShadow: "none",
+          }
       : undefined;
   const highlightsTitleBarButton = isReading ? (
     <button

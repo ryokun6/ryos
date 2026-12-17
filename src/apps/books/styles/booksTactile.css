@@ -320,8 +320,10 @@
    3. Tactile Open-Book Reader: Leather Binding, Leaf Edges, Grain & Gutter
    -------------------------------------------------------------------------- */
 
+.books-reader-shell,
 .books-volume {
   --books-rim: clamp(3px, 0.65vh, 6px);
+  --books-top-rim: var(--books-rim);
   --books-offset: clamp(1.6px, 0.28vw, 3.6px);
   --books-stack-width: calc(3 * var(--books-offset));
   --books-rail: calc(var(--books-rim) + var(--books-stack-width));
@@ -332,8 +334,16 @@
   isolation: isolate;
 }
 
+.books-reader-shell[data-macos-titlebar="true"] .books-volume {
+  /* The 24px macOS titlebar already forms the upper binding margin, so keep
+     only a subtle hairline rim above the paper well. */
+  --books-top-rim: 2px;
+}
+
+.books-reader-shell[data-material="glass"],
 .books-volume[data-material="glass"] {
   --books-rim: 0px;
+  --books-top-rim: 0px;
   --books-stack-width: 0px;
   --books-rail: 0px;
   --books-hinge: 0px;
@@ -373,6 +383,7 @@
   mix-blend-mode: soft-light;
 }
 
+.books-reader-shell[data-spread="1"] .books-binding-frame,
 .books-volume[data-spread="1"] .books-binding-frame {
   background-image: linear-gradient(
     90deg,
@@ -387,7 +398,7 @@
 /* Inner paper surface inset inside the leather binding rim and stacked edges. */
 .books-paper-well {
   position: absolute;
-  inset: var(--books-rim) var(--books-rail);
+  inset: var(--books-top-rim) var(--books-rail) var(--books-rim);
   z-index: 1;
   overflow: hidden;
   border-radius: 1.5px;
@@ -397,11 +408,11 @@
 }
 
 .books-volume[data-spread="1"] .books-paper-well {
-  inset: var(--books-rim) var(--books-rail) var(--books-rim) var(--books-hinge);
+  inset: var(--books-top-rim) var(--books-rail) var(--books-rim) var(--books-hinge);
 }
 
 .books-volume[data-spread="1"][data-rtl="true"] .books-paper-well {
-  inset: var(--books-rim) var(--books-hinge) var(--books-rim) var(--books-rail);
+  inset: var(--books-top-rim) var(--books-hinge) var(--books-rim) var(--books-rail);
 }
 
 .books-volume[data-material="glass"] .books-paper-well {
@@ -413,17 +424,17 @@
 /* Dynamic chamfered stacked page edges (leafEdge) flanking the reading well. */
 .books-leaf-edge {
   position: absolute;
-  inset: var(--books-rim) var(--books-rail);
+  inset: var(--books-top-rim) var(--books-rail) var(--books-rim);
   z-index: 0;
   pointer-events: none;
 }
 
 .books-volume[data-spread="1"] .books-leaf-edge {
-  inset: var(--books-rim) var(--books-rail) var(--books-rim) var(--books-hinge);
+  inset: var(--books-top-rim) var(--books-rail) var(--books-rim) var(--books-hinge);
 }
 
 .books-volume[data-spread="1"][data-rtl="true"] .books-leaf-edge {
-  inset: var(--books-rim) var(--books-hinge) var(--books-rim) var(--books-rail);
+  inset: var(--books-top-rim) var(--books-hinge) var(--books-rim) var(--books-rail);
 }
 
 .books-leaf-edge::before,
