@@ -175,12 +175,15 @@ export const safeFetchWithRedirects = async (
   redirectChain: string[];
   /** Set-Cookie headers collected across every hop (including the final one). */
   setCookies: string[];
+  /** Set-Cookie headers grouped by the hop URL that emitted them. */
+  setCookiesByHop: Array<{ url: string; setCookies: string[] }>;
 }> => {
   const maxRedirects = options.maxRedirects ?? 5;
   let currentUrl = initialUrl;
   let currentInit: RequestInit = { ...init, redirect: "manual" };
   const redirectChain: string[] = [];
   const setCookies: string[] = [];
+  const setCookiesByHop: Array<{ url: string; setCookies: string[] }> = [];
 
   for (let attempt = 0; attempt <= maxRedirects; attempt += 1) {
     const target = await validatePublicTarget(currentUrl);
@@ -190,9 +193,16 @@ export const safeFetchWithRedirects = async (
       redirect: "manual",
     });
 
-    // Collect cookies set at every hop so login redirect chains (which often
-    // set the session cookie on the intermediate 302) are captured.
-    setCookies.push(...readSetCookies(response.headers));
+    // Collect cookies set at every hop along with the hop URL that emitted
+    // them so callers can attribute cookies strictly to each origin.
+    const hopCookies = readSetCookies(response.headers);
+    if (hopCookies.length > 0) {
+      setCookies.push(...hopCookies);
+      setCookiesByHop.push({
+        url: validatedUrl.toString(),
+        setCookies: hopCookies,
+      });
+    }
 
     if (
       response.status >= 300 &&
@@ -230,6 +240,7 @@ export const safeFetchWithRedirects = async (
       finalUrl: validatedUrl.toString(),
       redirectChain,
       setCookies,
+      setCookiesByHop,
     };
   }
 

@@ -1042,9 +1042,15 @@ export const useFilesStore = create<FilesStoreState>()(
                 : existingItem.uuid || newItem.uuid,
               createdAt: existingItem.createdAt || newItem.createdAt, // Preserve original creation time
               modifiedAt: newItem.modifiedAt || now, // Always update modification time
-              // Preserve shareId and createdBy - use nullish coalescing to only fall back if undefined/null
-              shareId: newItem.shareId ?? existingItem.shareId,
-              createdBy: newItem.createdBy ?? existingItem.createdBy,
+              // Preserve shareId and createdBy unless explicitly cleared with ""
+              shareId:
+                newItem.shareId === ""
+                  ? undefined
+                  : (newItem.shareId ?? existingItem.shareId),
+              createdBy:
+                newItem.createdBy === ""
+                  ? undefined
+                  : (newItem.createdBy ?? existingItem.createdBy),
               storeCreatedAt: newItem.storeCreatedAt ?? existingItem.storeCreatedAt,
             };
 

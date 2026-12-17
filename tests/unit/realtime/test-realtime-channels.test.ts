@@ -70,6 +70,10 @@ describe("realtime channel constants", () => {
       kind: "user",
       target: "ryo",
     });
+    expect(classifyRealtimeChannel("private-airdrop-ryo")).toEqual({
+      kind: "user",
+      target: "ryo",
+    });
     expect(classifyRealtimeChannel("private-room-abc")).toEqual({
       kind: "room",
       target: "abc",
