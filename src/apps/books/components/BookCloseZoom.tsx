@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { motion } from "motion/react";
 import type { BooksReaderSettings } from "@/stores/useBooksStore";
 import { useThemeStore } from "@/stores/useThemeStore";
@@ -7,9 +14,13 @@ import {
   resolveOsAccentBaseHex,
   resolveReadingPalette,
 } from "../utils/booksReader";
+import {
+  BOOK_FLIGHT_CLOSE_DURATION_MS,
+  resolveBooksTactileFinish,
+} from "../utils/booksTactileTheme";
 import { useBookCover } from "../utils/useBookCover";
 import { BookCover } from "./BookCover";
-import { ZOOM_DURATION, ZOOM_EASE } from "./BooksReaderPane";
+import { BookFlightOverlay } from "./BookFlightOverlay";
 import type {
   BooksLibraryEntry,
   BookOriginRect,
@@ -20,30 +31,40 @@ import type {
 const cssEscape = (value: string): string =>
   value.replace(/(["\\])/g, "\\$1");
 
+const SPREAD_MIN_WIDTH = 560;
+
 interface BookCloseZoomProps {
   entry: BooksLibraryEntry;
   /** The Books window content box; the overlay is absolutely placed within it. */
   containerRef: RefObject<HTMLDivElement | null>;
   settings: BooksReaderSettings;
   osIsDark: boolean;
+  progressPct?: number;
   onDone: () => void;
 }
 
 /**
- * Transient overlay that mirrors the open zoom in reverse: a full-bleed cover
- * shrinks back down onto the destination book in the (freshly mounted) shelf,
- * then clears so the real shelf book is revealed underneath. Rendered above the
- * shelf in BooksAppComponent so it survives the reader -> shelf swap.
+ * Transient overlay that mirrors the 3D book-open flight in reverse: the front
+ * hardcover swings shut over the open page and arcs back down onto the
+ * destination book in the (freshly mounted) shelf, then clears so the real
+ * shelf book is revealed underneath. Rendered above the shelf in
+ * BooksAppComponent so it survives the reader -> shelf swap.
  */
 export function BookCloseZoom({
   entry,
   containerRef,
   settings,
   osIsDark,
+  progressPct = 0,
   onDone,
 }: BookCloseZoomProps) {
   const accentBaseHex = useThemeStore((state) => resolveOsAccentBaseHex(state));
   const palette = resolveReadingPalette(settings, osIsDark, accentBaseHex);
+  const finish = useMemo(
+    () => resolveBooksTactileFinish(settings, palette),
+    [palette, settings]
+  );
+  const overlayBackground = getReadingOverlayBackground(palette);
   const { info: coverInfo, loading: coverLoading } = useBookCover(
     entry.path,
     entry.modifiedAt
@@ -52,13 +73,25 @@ export function BookCloseZoom({
   const [full, setFull] = useState<BookOriginRect | null>(null);
   const [target, setTarget] = useState<BookOriginRect | null>(null);
   const [ready, setReady] = useState(false);
+  const hiddenDestElRef = useRef<HTMLElement | null>(null);
   const doneRef = useRef(false);
 
-  const finish = () => {
+  const restoreDestinationVisibility = () => {
+    const el = hiddenDestElRef.current;
+    if (el) {
+      el.style.opacity = "";
+      hiddenDestElRef.current = null;
+    }
+  };
+
+  const finishClose = () => {
     if (doneRef.current) return;
     doneRef.current = true;
+    restoreDestinationVisibility();
     onDone();
   };
+
+  useEffect(() => () => restoreDestinationVisibility(), []);
 
   // Measure full-bleed synchronously (before paint, so the overlay covers the
   // shelf with no flash), then resolve the destination book's rect once the
@@ -66,7 +99,7 @@ export function BookCloseZoom({
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) {
-      finish();
+      finishClose();
       return;
     }
     const cRect = container.getBoundingClientRect();
@@ -74,8 +107,6 @@ export function BookCloseZoom({
 
     let raf = 0;
 
-    // The destination cover element (grid: the ShelfBook button; list: the
-    // BookListRow cover box) — the exact same box the open zoom measured.
     const findBook = (): HTMLElement | null =>
       container.querySelector<HTMLElement>(
         `[data-book-path="${cssEscape(entry.path)}"]`
@@ -84,9 +115,6 @@ export function BookCloseZoom({
     const scroller = (): HTMLElement =>
       container.querySelector<HTMLElement>("[data-books-scroll]") ?? container;
 
-    // Land on the book only when a solid majority of it is visible inside the
-    // scroll viewport; otherwise fall back to a clean fade (never fly to an
-    // off-screen / edge position).
     const visibleEnough = (rect: DOMRect, viewport: DOMRect): boolean => {
       const visW =
         Math.min(rect.right, viewport.right) -
@@ -99,12 +127,16 @@ export function BookCloseZoom({
       return area > 0 && (visW * visH) / area >= 0.5;
     };
 
-    const commit = (rect: DOMRect | null) => {
+    const commit = (el: HTMLElement | null, rect: DOMRect | null) => {
       const c = containerRef.current;
-      if (c && rect && rect.width > 0 && rect.height > 0) {
+      if (c && el && rect && rect.width > 0 && rect.height > 0) {
         const containerRect = c.getBoundingClientRect();
         const viewport = scroller().getBoundingClientRect();
         if (visibleEnough(rect, viewport)) {
+          // Hide the resting shelf book during flight so there is no duplicate
+          // copy sitting behind the landing hardcover.
+          el.style.opacity = "0";
+          hiddenDestElRef.current = el;
           setTarget({
             top: rect.top - containerRect.top,
             left: rect.left - containerRect.left,
@@ -113,13 +145,9 @@ export function BookCloseZoom({
           });
         }
       }
-      // target stays null when not visible enough -> fade fallback.
       setReady(true);
     };
 
-    // Bring the destination book into view by scrolling ONLY its own scroll
-    // container (never ancestors / the window), so the close zoom can land on it
-    // even though the remounted shelf resets to scrollTop 0.
     const scrollIntoView = (el: HTMLElement) => {
       const sc = scroller();
       if (sc === container) return;
@@ -133,7 +161,6 @@ export function BookCloseZoom({
       }
     };
 
-    // Frame budget + how many consecutive identical frames count as "settled".
     const MAX_FRAMES = 40;
     const REQUIRED_STABLE = 3;
     let frames = 0;
@@ -150,7 +177,7 @@ export function BookCloseZoom({
     const tick = () => {
       const c = containerRef.current;
       if (!c) {
-        finish();
+        finishClose();
         return;
       }
       frames += 1;
@@ -158,12 +185,11 @@ export function BookCloseZoom({
       const el = findBook();
       const rect = el?.getBoundingClientRect() ?? null;
 
-      // Wait for the container to have a sane size and the book to exist.
       if (containerRect.width < 1 || containerRect.height < 1 || !rect) {
         if (frames < MAX_FRAMES) {
           raf = requestAnimationFrame(tick);
         } else {
-          commit(null); // never appeared -> fade
+          commit(null, null);
         }
         return;
       }
@@ -172,20 +198,15 @@ export function BookCloseZoom({
       stableCount = stable ? stableCount + 1 : 0;
       prev = rect;
 
-      // Require several consecutive identical frames so we never commit on an
-      // intermediate layout (e.g. the grid's brief 1-per-row pre-reflow state,
-      // or list rows shifting as covers/metadata load in above).
       if (stableCount < REQUIRED_STABLE) {
         if (frames < MAX_FRAMES) {
           raf = requestAnimationFrame(tick);
         } else {
-          // Couldn't confirm a settled layout -> fade rather than risk a miss.
-          commit(null);
+          commit(null, null);
         }
         return;
       }
 
-      // Settled. Scroll the book into view once, then re-measure next frame.
       if (el && !didScroll) {
         didScroll = true;
         scrollIntoView(el);
@@ -195,13 +216,15 @@ export function BookCloseZoom({
         return;
       }
 
-      commit(rect);
+      commit(el, rect);
     };
 
     raf = requestAnimationFrame(tick);
 
-    // Backstop so a missed animation callback can never strand the overlay.
-    const safety = window.setTimeout(finish, ZOOM_DURATION * 1000 + 1200);
+    const safety = window.setTimeout(
+      finishClose,
+      BOOK_FLIGHT_CLOSE_DURATION_MS + 1200
+    );
 
     return () => {
       cancelAnimationFrame(raf);
@@ -212,58 +235,64 @@ export function BookCloseZoom({
 
   if (!full) return null;
 
-  const fullVals = {
-    top: full.top,
-    left: full.left,
-    width: full.width,
-    height: full.height,
-    borderRadius: 0,
-  };
-  const animateVals = !ready
-    ? fullVals
-    : target
-      ? {
-          top: target.top,
-          left: target.left,
-          width: target.width,
-          height: target.height,
-          borderRadius: 4,
-        }
-      : { ...fullVals, opacity: 0 };
+  const spread: 1 | 2 =
+    settings.columnMode === "single"
+      ? 1
+      : settings.columnMode === "double" || full.width >= SPREAD_MIN_WIDTH
+        ? 2
+        : 1;
 
+  // Before the shelf target resolves, hold an opaque page-colored veil so the
+  // newly mounted shelf never flashes before the book folds shut.
+  if (!ready) {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-50"
+        style={{ backgroundColor: overlayBackground }}
+      />
+    );
+  }
+
+  // Destination book is visible on the shelf: play the 3D hardcover close flight.
+  if (target) {
+    return (
+      <BookFlightOverlay
+        direction="close"
+        entry={entry}
+        coverInfo={coverInfo}
+        coverLoading={coverLoading}
+        originRect={target}
+        viewportWidth={full.width}
+        viewportHeight={full.height}
+        spread={spread}
+        progressPct={progressPct}
+        finish={finish}
+        overlayBackground={overlayBackground}
+        onComplete={finishClose}
+      />
+    );
+  }
+
+  // Off-screen fallback: clean fade out without flying to an arbitrary edge.
   return (
     <motion.div
-      className="pointer-events-none absolute z-50 overflow-hidden"
-      style={{ backgroundColor: getReadingOverlayBackground(palette) }}
-      initial={false}
-      animate={animateVals}
-      transition={
-        ready && !target
-          ? { duration: 0.3 }
-          : { duration: ZOOM_DURATION, ease: ZOOM_EASE }
-      }
-      onAnimationComplete={() => {
-        if (ready) finish();
-      }}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-50 overflow-hidden"
+      style={{ backgroundColor: overlayBackground }}
+      initial={{ opacity: 1 }}
+      animate={{ opacity: 0 }}
+      transition={{ duration: 0.24, ease: "easeOut" }}
+      onAnimationComplete={finishClose}
     >
-      {/* The overlay background matches the reading page color, so fading the
-          cover in dissolves the page into the cover as the zoom-out starts
-          (instead of the cover popping in abruptly). */}
-      <motion.div
-        className="h-full w-full"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.3, ease: "easeOut" }}
-      >
-        <BookCover
-          title={entry.name}
-          fileName={entry.fileName}
-          info={coverInfo}
-          loading={coverLoading}
-          large
-          fit="contain"
-        />
-      </motion.div>
+      <BookCover
+        title={entry.name}
+        fileName={entry.fileName}
+        info={coverInfo}
+        loading={coverLoading}
+        large
+        fit="contain"
+      />
     </motion.div>
   );
 }

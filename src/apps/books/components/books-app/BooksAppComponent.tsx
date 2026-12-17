@@ -23,6 +23,7 @@ import {
 import { BookCloseZoom } from "../BookCloseZoom";
 import { BooksCustomizePanel } from "../BooksCustomizePanel";
 import { BooksHighlightsDrawer } from "../BooksHighlightsDrawer";
+import "../../styles/booksTactile.css";
 
 export function BooksAppComponent({
   isWindowOpen,
@@ -413,7 +414,7 @@ export function BooksAppComponent({
             />
           )}
         </AnimatePresence>
-        {/* Reverse zoom: full-bleed cover shrinks back onto the shelf book. */}
+        {/* Reverse 3D flight: open book folds shut and arcs back onto the shelf. */}
         {viewMode === "shelf" && closingBook && (
           <BookCloseZoom
             key={closingBook.path}
@@ -421,6 +422,7 @@ export function BooksAppComponent({
             containerRef={contentRef}
             settings={settings}
             osIsDark={isDarkMode}
+            progressPct={progressByPath[closingBook.path]?.percentage ?? 0}
             onDone={finishClosing}
           />
         )}
