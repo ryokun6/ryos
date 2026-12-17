@@ -57,6 +57,7 @@ import { useThemeFlags } from "@/hooks/useThemeFlags";
 import { useThemeStore } from "@/stores/useThemeStore";
 import {
   applyEpubTheme,
+  BOOKS_SPREAD_MIN_WIDTH,
   buildEpubTheme,
   buildFontFaceCss,
   columnModeToSpread,
@@ -65,6 +66,7 @@ import {
   getReadingOverlayBackground,
   isLikelyEpubBuffer,
   reflowEpubAfterFontsSettle,
+  resolveEffectiveSpread,
   resolveEpubDisplayFallbackTarget,
   resolveOsAccentBaseHex,
   resolveReadingPalette,
@@ -144,8 +146,9 @@ import { Sounds, useSound } from "@/hooks/useSound";
 import { useChatSynth } from "@/hooks/useChatSynth";
 import { useTerminalSounds } from "@/hooks/useTerminalSounds";
 import {
-  BOOKS_EDGE_TAP_RATIO,
+  edgeSideToTurnDirection,
   resolveBooksEdgeTapDirection,
+  resolveBooksOuterEdgeSide,
 } from "../utils/booksEdgeTap";
 import {
   resolveBooksSwipeDirection,
@@ -238,9 +241,9 @@ interface ZoomRect {
 type BooksDebugLevel = "info" | "warn" | "error";
 type BooksDebugSnapshot = Record<string, unknown>;
 
-// Extra top clearance so the page never sits under the hover-revealed window
-// titlebar (the window uses the full-bleed "notitlebar" material).
-const TOP_CLEARANCE = 36;
+// Comfortable top margin inside the paper well (the macOS titlebar sits in its
+// own background-colored strip above `.books-volume`).
+const TOP_CLEARANCE = 16;
 // Footer that holds the reading-progress bar.
 const FOOTER_HEIGHT = 30;
 // The horizontal gutter around the text column comes from
@@ -248,9 +251,6 @@ const FOOTER_HEIGHT = 30;
 // as a left/right inset on the epub.js render host (rather than body padding)
 // so epub.js's paginated column math stays correct — it computes columns from
 // the host width.
-// Width at which auto column mode switches to a two-page spread. epub.js
-// defaults to 800; a lower value shows two columns on narrower windows.
-const SPREAD_MIN_WIDTH = 560;
 
 // Shared style for the read-aloud overlay control buttons.
 // Disabled dimming lives on the inner SVG (not the button): the stagger
@@ -552,6 +552,9 @@ export const BooksReaderPane = forwardRef<
     creator: string | null;
   }>({ title: null, creator: null });
   const publisherPageDirectionRef = useRef<"ltr" | "rtl">("ltr");
+  const [publisherPageDirection, setPublisherPageDirection] = useState<
+    "ltr" | "rtl"
+  >("ltr");
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   // Raw preferences; application uses resolved (language-gated) values below.
@@ -609,7 +612,10 @@ export const BooksReaderPane = forwardRef<
     hasOrigin: boolean;
     pose?: number[];
   } | null>(null);
-  const [viewportWidth, setViewportWidth] = useState(0);
+  const [renderHostWidth, setRenderHostWidth] = useState(0);
+  const [epubLayoutDivisor, setEpubLayoutDivisor] = useState<number | null>(
+    null
+  );
   const [navigationState, setNavigationState] = useState(
     createInitialBooksNavigationState
   );
@@ -788,32 +794,37 @@ export const BooksReaderPane = forwardRef<
   const palette = resolveReadingPalette(settings, osIsDark, accentBaseHex);
   const paletteRef = useRef(palette);
   paletteRef.current = palette;
-  const { isAquaGlass } = useThemeFlags();
+  const { isAquaGlass, isMacOSTheme } = useThemeFlags();
   const speechOverlayButtonClass = cn(
     SPEECH_OVERLAY_BUTTON_CLASS,
     isAquaGlass ? null : "hover:bg-white/20"
   );
   const overlayBackground = getReadingOverlayBackground(palette);
   const isVerticalText = effectiveTextLayout === "vertical";
+  const isRtlBook =
+    resolveEpubPageDirection(effectiveTextLayout, publisherPageDirection) ===
+    "rtl";
   const sideClearance = clampBooksGutter(settings.gutterPx);
   const tactileFinish = useMemo(
     () => resolveBooksTactileFinish(settings, palette),
     [palette, settings]
   );
-  const effectiveSpread: 1 | 2 =
-    isVerticalText || settings.columnMode === "single"
-      ? 1
-      : settings.columnMode === "double" || viewportWidth >= SPREAD_MIN_WIDTH
-        ? 2
-        : 1;
+  const effectiveSpread = resolveEffectiveSpread({
+    columnMode: settings.columnMode,
+    isVerticalText,
+    renderHostWidth,
+    layoutDivisor: epubLayoutDivisor,
+  });
   const effectiveSpreadRef = useRef<1 | 2>(effectiveSpread);
   effectiveSpreadRef.current = effectiveSpread;
 
-  // Track viewport width so binding spread, stacked leaf edges, center gutter
-  // shadow, and page-curl geometry stay in sync with epub.js column layout.
-  useResizeObserverWithRef(viewportRef, (resizeEntry) => {
+  // Track the exact epub.js render-host width immediately so binding spread,
+  // stacked leaf edges, center gutter shadow, and page-curl geometry stay in
+  // sync with epub.js's `minSpreadWidth` reflow threshold (even during live
+  // window resizes and margin changes).
+  useResizeObserverWithRef(renderHostRef, (resizeEntry) => {
     const nextWidth = resizeEntry.contentRect.width;
-    if (nextWidth > 0) setViewportWidth(nextWidth);
+    if (nextWidth > 0) setRenderHostWidth(nextWidth);
   });
 
   // Measure the 3D open-book flight geometry before first paint so the flying
@@ -823,7 +834,12 @@ export const BooksReaderPane = forwardRef<
     const host = viewportRef.current;
     if (!host) return;
     const hostRect = host.getBoundingClientRect();
-    if (hostRect.width > 0) setViewportWidth(hostRect.width);
+    const epubHostWidth = renderHostRef.current?.getBoundingClientRect().width;
+    if (epubHostWidth && epubHostWidth > 0) {
+      setRenderHostWidth(epubHostWidth);
+    } else if (hostRect.width > 0) {
+      setRenderHostWidth(hostRect.width);
+    }
     const to: ZoomRect = {
       top: 0,
       left: 0,
@@ -888,10 +904,12 @@ export const BooksReaderPane = forwardRef<
     setIsReady(false);
     setCoverVisible(true);
     setLoadError(null);
+    setEpubLayoutDivisor(null);
     bookLanguageRef.current = null;
     setBookLanguage(null);
     onBookLanguageChange?.(null);
     publisherPageDirectionRef.current = "ltr";
+    setPublisherPageDirection("ltr");
     appliedTextLayoutRef.current = null;
     activeSectionHrefRef.current = undefined;
     setPageCfis(null);
@@ -1133,10 +1151,12 @@ export const BooksReaderPane = forwardRef<
         bookLanguageRef.current = nextBookLanguage;
         setBookLanguage(nextBookLanguage);
         onBookLanguageChange?.(nextBookLanguage);
-        publisherPageDirectionRef.current = resolveEpubPageDirection(
+        const nextPublisherDirection = resolveEpubPageDirection(
           "book",
           readyBook.package?.metadata?.direction
         );
+        publisherPageDirectionRef.current = nextPublisherDirection;
+        setPublisherPageDirection(nextPublisherDirection);
         const readingLanguage = resolveChineseScriptReadingLanguage(
           resolveEffectiveChineseScript(
             chineseScriptSettingRef.current,
@@ -1214,7 +1234,7 @@ export const BooksReaderPane = forwardRef<
             height: host.clientHeight || "100%",
             flow: "paginated",
             spread: columnModeToSpread(settings.columnMode),
-            minSpreadWidth: SPREAD_MIN_WIDTH,
+            minSpreadWidth: BOOKS_SPREAD_MIN_WIDTH,
             manager: "default",
             defaultDirection: pageDirection,
             // WebKit blocks the long-press text-selection gesture (and
@@ -1274,8 +1294,13 @@ export const BooksReaderPane = forwardRef<
           );
           nextRendition.on(
             "layout",
-            (props: unknown, changed: unknown) =>
-              appendDebugEvent("epubjs:rendition:layout", { props, changed })
+            (props: unknown, changed: unknown) => {
+              const divisor = (props as { divisor?: unknown } | null)?.divisor;
+              if (divisor === 1 || divisor === 2) {
+                setEpubLayoutDivisor(divisor);
+              }
+              appendDebugEvent("epubjs:rendition:layout", { props, changed });
+            }
           );
           nextRendition.on("resized", (size: unknown) =>
             appendDebugEvent("epubjs:rendition:resized", size)
@@ -1600,7 +1625,7 @@ export const BooksReaderPane = forwardRef<
             spread: isVerticalTextLayout
               ? "none"
               : columnModeToSpread(settings.columnMode),
-            minSpreadWidth: SPREAD_MIN_WIDTH,
+            minSpreadWidth: BOOKS_SPREAD_MIN_WIDTH,
             target: displayResult.target,
             displayTimeoutMs: FALLBACK_DISPLAY_TIMEOUT_MS,
             // Must clear+rebuild — resize() no-ops when the host size is
@@ -1846,6 +1871,7 @@ export const BooksReaderPane = forwardRef<
     effectiveChineseScript,
     bookLanguage,
     settings.customThemeTransparent,
+    settings.fontSizePct,
     settings.lineHeight,
     // Live OS accent seed — page colors track wallpaper/Control Panels changes.
     accentBaseHex,
@@ -1863,7 +1889,20 @@ export const BooksReaderPane = forwardRef<
   useEffect(() => {
     if (!isReady || !renditionRef.current) return;
     try {
-      renditionRef.current.spread(columnModeToSpread(settings.columnMode));
+      renditionRef.current.spread(
+        columnModeToSpread(settings.columnMode),
+        BOOKS_SPREAD_MIN_WIDTH
+      );
+      const layout = (
+        renditionRef.current as unknown as {
+          manager?: { layout?: { divisor?: number } };
+        }
+      ).manager?.layout;
+      if (layout?.divisor === 1 || layout?.divisor === 2) {
+        setEpubLayoutDivisor(layout.divisor);
+      } else {
+        setEpubLayoutDivisor(null);
+      }
     } catch {
       // ignore
     }
@@ -1910,16 +1949,45 @@ export const BooksReaderPane = forwardRef<
       if (dir === "prev" && !state.canGoPreviousPage) return false;
       if (dir === "next" && !state.canGoNextPage) return false;
 
-      const action = dir === "next" ? rendition.next() : rendition.prev();
-      // Await epub.js navigation (capped so a slow chapter never freezes the turn)
-      // plus one animation frame so the live destination page is painted underneath.
-      await Promise.race([
-        Promise.resolve(action).catch(() => {}),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 650)),
-      ]);
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => resolve())
-      );
+      const prevIframe = renderHostRef.current?.querySelector("iframe") ?? null;
+      let renderedCount = 0;
+      let resolveRendered: (() => void) | null = null;
+      const renderedPromise = new Promise<void>((resolve) => {
+        resolveRendered = resolve;
+      });
+      const onRendered = () => {
+        renderedCount += 1;
+        resolveRendered?.();
+      };
+      rendition.on("rendered", onRendered);
+
+      try {
+        const action = dir === "next" ? rendition.next() : rendition.prev();
+        // Await epub.js navigation (capped so a slow chapter never freezes the turn).
+        await Promise.race([
+          Promise.resolve(action).catch(() => {}),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 650)),
+        ]);
+
+        // Cross-chapter navigation resolves `display()` before `hooks.content`
+        // finishes applying `themes.overrides` (`fontSizePct`) and theme CSS.
+        // Wait for `rendered` when a new section iframe mounted so both the
+        // live page underneath and the backface snapshot share the exact size.
+        const nextIframe = renderHostRef.current?.querySelector("iframe") ?? null;
+        if (nextIframe && nextIframe !== prevIframe && renderedCount === 0) {
+          await Promise.race([
+            renderedPromise,
+            new Promise<void>((resolve) => window.setTimeout(resolve, 450)),
+          ]);
+        }
+
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve())
+        );
+      } finally {
+        rendition.off("rendered", onRendered);
+      }
+
       publishReadingProgressRef.current({});
       return true;
     },
@@ -2050,17 +2118,15 @@ export const BooksReaderPane = forwardRef<
         return;
       }
       const rect = host.getBoundingClientRect();
-      if (hostY < TOP_CLEARANCE || hostY > rect.height - FOOTER_HEIGHT) {
+      if (hostY < 0 || hostY > rect.height) {
         setHoverSide(null);
         return;
       }
-      const edgeWidth = rect.width * BOOKS_EDGE_TAP_RATIO;
-      const side =
-        hostX <= edgeWidth
-          ? "left"
-          : hostX >= rect.width - edgeWidth
-            ? "right"
-            : null;
+      const side = resolveBooksOuterEdgeSide({
+        xInHost: hostX,
+        hostWidth: rect.width,
+        sideClearance,
+      });
       if (!side) {
         setHoverSide(null);
         return;
@@ -2070,21 +2136,14 @@ export const BooksReaderPane = forwardRef<
           textLayoutSettingRef.current,
           bookLanguageRef.current
         ) === "vertical";
-      const direction =
-        side === "left"
-          ? isVertical
-            ? "next"
-            : "prev"
-          : isVertical
-            ? "prev"
-            : "next";
+      const direction = edgeSideToTurnDirection(side, isVertical);
       const canTurn =
         direction === "prev"
           ? navigationStateRef.current.canGoPreviousPage
           : navigationStateRef.current.canGoNextPage;
       setHoverSide(canTurn ? side : null);
     },
-    [supportsHover]
+    [sideClearance, supportsHover]
   );
   const clearEdgeHover = useCallback(() => setHoverSide(null), []);
 
@@ -2893,16 +2952,25 @@ export const BooksReaderPane = forwardRef<
   const marginDragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => marginDragCleanupRef.current?.(), []);
 
-  // Desktop margin drag-curl: grabbing the outer paper margin (outside the
-  // selectable EPUB iframe) lets desktop users physically peel and curl a page.
+  // Outer-edge tap & drag-curl: tapping, clicking, or dragging anywhere along
+  // the outer edges of the book (leather binding surround, stacked leaf edges,
+  // paper padding, and corners outside the EPUB iframe) turns the page or peels
+  // the corner live for mouse, touch, and pen pointers.
   const handleMarginPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       marginDragCleanupRef.current?.();
-      if (!isReady || event.pointerType !== "mouse" || event.button !== 0) {
+      if (!isReady || !event.isPrimary) {
+        return;
+      }
+      if (event.pointerType === "mouse" && event.button !== 0) {
         return;
       }
       const target = event.target as Element | null;
-      if (target?.closest("button, input, a, [role='toolbar'], [role='dialog']")) {
+      if (
+        target?.closest(
+          "button, input, a, [role='toolbar'], [role='dialog'], .resize-handle"
+        )
+      ) {
         return;
       }
       const host = viewportRef.current;
@@ -2910,18 +2978,11 @@ export const BooksReaderPane = forwardRef<
       const hostRect = host.getBoundingClientRect();
       const xInHost = event.clientX - hostRect.left;
       const yInHost = event.clientY - hostRect.top;
-      if (yInHost < TOP_CLEARANCE || yInHost > hostRect.height - FOOTER_HEIGHT) {
-        return;
-      }
-      // Only handle drags started in the outer page margin strips so text
-      // selection inside the EPUB iframe is never intercepted.
-      const marginZone = Math.max(sideClearance + 14, 34);
-      const side =
-        xInHost <= marginZone
-          ? "left"
-          : xInHost >= hostRect.width - marginZone
-            ? "right"
-            : null;
+      const side = resolveBooksOuterEdgeSide({
+        xInHost,
+        hostWidth: hostRect.width,
+        sideClearance,
+      });
       if (!side) return;
 
       const isVertical =
@@ -2929,14 +2990,7 @@ export const BooksReaderPane = forwardRef<
           textLayoutSettingRef.current,
           bookLanguageRef.current
         ) === "vertical";
-      const turnDir: "next" | "prev" =
-        side === "right"
-          ? isVertical
-            ? "prev"
-            : "next"
-          : isVertical
-            ? "next"
-            : "prev";
+      const turnDir = edgeSideToTurnDirection(side, isVertical);
       const nav = navigationStateRef.current;
       const canTurn =
         turnDir === "prev" ? nav.canGoPreviousPage : nav.canGoNextPage;
@@ -2953,16 +3007,17 @@ export const BooksReaderPane = forwardRef<
       let lastX = startX;
       let lastTime = event.timeStamp;
       let velocity = 0;
-      let dragged = false;
+      let dragState = 0; // 0 = tap candidate, 1 = active curl drag
 
       const onMove = (moveEvent: PointerEvent) => {
+        if (moveEvent.pointerId !== event.pointerId) return;
         const dx = moveEvent.clientX - startX;
         const dy = moveEvent.clientY - startY;
         const travel = -dx * physicalDir;
-        if (!dragged) {
+        if (dragState === 0) {
           if (Math.abs(dx) < 6) return;
           if (travel <= 0) return;
-          dragged = true;
+          dragState = 1;
           const outgoingSnapshot = captureCurrentPageSnapshot();
           const peekSnapshot = outgoingSnapshot
             ? createSameChapterPeekSnapshot(outgoingSnapshot, physicalDir)
@@ -3023,16 +3078,21 @@ export const BooksReaderPane = forwardRef<
       };
 
       const onEnd = (endEvent: PointerEvent) => {
+        if (endEvent.pointerId !== pointerId) return;
         detach();
 
-        if (!dragged) {
-          if (endEvent.type === "pointerup") {
+        const dx = endEvent.clientX - startX;
+        const dy = endEvent.clientY - startY;
+
+        if (dragState === 0) {
+          // Allow forgiving taps along the outer edge (even with slight jitter),
+          // while skipping accidental long drags in the opposite direction.
+          if (endEvent.type === "pointerup" && Math.hypot(dx, dy) <= 18) {
             turnPage(turnDir, yRatio);
           }
           return;
         }
 
-        const dx = endEvent.clientX - startX;
         const travel = Math.max(0, -dx * physicalDir);
         const pos = Math.min(1, travel / Math.max(1, hostRect.width));
         const releaseVel =
@@ -3071,43 +3131,58 @@ export const BooksReaderPane = forwardRef<
     ]
   );
 
-  const volumeStyle = useMemo(
+  const shellStyle = useMemo(
     () =>
       buildTactileStyle(tactileFinish, progressPct, {
-        backgroundColor: palette.background,
+        backgroundColor: tactileFinish.isTransparentGlass
+          ? "transparent"
+          : (tactileFinish.cssVars["--books-binding-base"] ?? palette.background),
       }),
     [palette.background, progressPct, tactileFinish]
   );
 
   return (
     <div
-      ref={viewportRef}
-      tabIndex={0}
       data-spread={effectiveSpread}
       data-material={tactileFinish.material}
-      data-rtl={isVerticalText ? "true" : undefined}
+      data-rtl={isRtlBook ? "true" : undefined}
+      data-macos-titlebar={isMacOSTheme ? "true" : undefined}
       className={cn(
-        "books-volume relative h-full w-full overflow-hidden outline-none",
-        // Transparent custom background: the reader becomes the frosted pane
-        // under Aqua Glass (see books-reader-glass in aqua-glass.css).
+        "books-reader-shell relative flex h-full w-full flex-col overflow-hidden",
+        // Transparent custom background: the reader shell (including the top
+        // titlebar region) becomes one continuous frosted pane under Aqua Glass.
         palette.background === "transparent" && "books-reader-glass"
       )}
-      style={volumeStyle}
-      onPointerDown={handleMarginPointerDown}
-      onMouseMove={(event) => {
-        const rect = viewportRef.current?.getBoundingClientRect();
-        if (!rect) return;
-        updateEdgeHover(event.clientX - rect.left, event.clientY - rect.top);
-      }}
-      onMouseLeave={clearEdgeHover}
+      style={shellStyle}
     >
-      {/* Tactile outer leather / bookcloth binding frame & dynamic chamfered
-          stacked page edges (disabled when custom transparent Aqua Glass is active). */}
+      {/* Tactile outer leather / bookcloth binding frame spanning behind both
+          the macOS titlebar strip and the open book volume for a seamless blend. */}
       {!tactileFinish.isTransparentGlass && (
-        <>
-          <div className="books-binding-frame" aria-hidden />
-          <div className="books-leaf-edge" aria-hidden />
-        </>
+        <div className="books-binding-frame" aria-hidden />
+      )}
+
+      {/* Reserve the 24px macOS titlebar strip over the continuous binding
+          background, keeping the paper well, leaf edges, and curl below it. */}
+      {isMacOSTheme && <div className="relative z-[1] h-6 shrink-0" aria-hidden />}
+
+      <div
+        ref={viewportRef}
+        tabIndex={0}
+        data-spread={effectiveSpread}
+        data-material={tactileFinish.material}
+        data-rtl={isRtlBook ? "true" : undefined}
+        className="books-volume relative z-[1] min-h-0 flex-1 w-full overflow-hidden outline-none"
+        onPointerDown={handleMarginPointerDown}
+        onMouseMove={(event) => {
+          const rect = viewportRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          updateEdgeHover(event.clientX - rect.left, event.clientY - rect.top);
+        }}
+        onMouseLeave={clearEdgeHover}
+      >
+      {/* Dynamic chamfered stacked page edges (disabled for transparent Aqua Glass). */}
+      {!tactileFinish.isTransparentGlass && (
+        <div className="books-leaf-edge" aria-hidden />
       )}
 
       {/* Inner page block holding the live epub.js surface, paper grain,
@@ -3153,9 +3228,10 @@ export const BooksReaderPane = forwardRef<
           overlayBackground={overlayBackground}
         />
 
-      {/* Reading-progress footer — right-aligned percentage, no bar. */}
+      {/* Reading-progress footer — right-aligned percentage, no bar.
+          Pointer-transparent so bottom-corner taps and curls reach the volume. */}
       <div
-        className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-end px-4"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-end px-4"
         style={{ height: FOOTER_HEIGHT }}
       >
         <span
@@ -3770,6 +3846,7 @@ export const BooksReaderPane = forwardRef<
           )}
         </AnimatePresence>
       )}
+      </div>
     </div>
   );
 });

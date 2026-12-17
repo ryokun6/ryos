@@ -10,7 +10,13 @@ import { useLaunchApp } from "@/hooks/useLaunchApp";
 import { useResizeObserverWithRef } from "@/hooks/useResizeObserver";
 import { AppWindowShell } from "@/components/shared/AppWindowShell";
 import { AppHelpAboutDialogs } from "@/components/shared/AppHelpAboutDialogs";
+import { useThemeStore } from "@/stores/useThemeStore";
 import { appMetadata } from "../../metadata";
+import {
+  resolveOsAccentBaseHex,
+  resolveReadingPalette,
+} from "../../utils/booksReader";
+import { resolveBooksTactileFinish } from "../../utils/booksTactileTheme";
 import { useBooksLogic } from "../../hooks/useBooksLogic";
 import { BooksMenuBar } from "../BooksMenuBar";
 import { BooksShelfView } from "../BooksShelfView";
@@ -188,12 +194,54 @@ export function BooksAppComponent({
     />
   );
 
+  const accentBaseHex = useThemeStore((state) => resolveOsAccentBaseHex(state));
+  const readingPalette = resolveReadingPalette(
+    settings,
+    isDarkMode,
+    accentBaseHex
+  );
+  const readingFinish = resolveBooksTactileFinish(settings, readingPalette);
+
   if (!isWindowOpen) return null;
 
   const isReading = viewMode === "reader";
-  // macOS X notitlebar uses a dark glass titlebar: light icon + shadow.
-  // Classic/Windows themes use a dark icon with no shadow.
-  const isDarkTitlebar = isMacOSTheme;
+  // On the wood shelf, macOS X notitlebar floats white icons + shadow over dark
+  // wood. While a book is open on an opaque theme, the titlebar sits directly
+  // on the dark leather / bookcloth binding frame, so light ivory text & icons
+  // stay crisp; transparent Aqua Glass follows `readingPalette.isDark`.
+  const usesDarkBindingTitlebar =
+    isReading && isMacOSTheme && !readingFinish.isTransparentGlass;
+  const isLightTitlebarIcons =
+    isMacOSTheme &&
+    (!isReading || usesDarkBindingTitlebar || readingPalette.isDark);
+  const titleBarIconShadow =
+    isMacOSTheme && (!isReading || usesDarkBindingTitlebar)
+      ? usesDarkBindingTitlebar
+        ? "drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35))"
+        : "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6))"
+      : undefined;
+  const readingTitleBarAppearance =
+    isReading && isMacOSTheme
+      ? usesDarkBindingTitlebar
+        ? {
+            background: "transparent",
+            textColor: isForeground
+              ? "rgba(255, 248, 236, 0.92)"
+              : "rgba(255, 248, 236, 0.55)",
+            textShadow: "0 1px 1px rgba(0, 0, 0, 0.35)",
+          }
+        : {
+            background: "transparent",
+            textColor: readingPalette.isDark
+              ? isForeground
+                ? "rgba(255, 255, 255, 0.85)"
+                : "rgba(255, 255, 255, 0.48)"
+              : isForeground
+                ? "rgba(0, 0, 0, 0.72)"
+                : "rgba(0, 0, 0, 0.38)",
+            textShadow: "none",
+          }
+      : undefined;
   const highlightsTitleBarButton = isReading ? (
     <button
       type="button"
@@ -208,15 +256,13 @@ export function BooksAppComponent({
       onTouchStart={(e) => e.stopPropagation()}
       className={`shrink-0 w-5 h-5 min-h-5 max-h-5 flex items-center justify-center transition-colors cursor-pointer ${
         highlightsOpen
-          ? "text-amber-400 hover:text-amber-300"
-          : isDarkTitlebar
+          ? "text-amber-500 hover:text-amber-400"
+          : isLightTitlebarIcons
             ? "text-white/80 hover:text-white"
             : "text-neutral-600 hover:text-neutral-800"
       }`}
       style={{
-        filter: isDarkTitlebar
-          ? "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6))"
-          : undefined,
+        filter: titleBarIconShadow,
       }}
     >
       <Highlighter size={14} weight={highlightsOpen ? "fill" : "bold"} />
@@ -244,14 +290,12 @@ export function BooksAppComponent({
       className={`shrink-0 w-5 h-5 min-h-5 max-h-5 flex items-center justify-center transition-colors cursor-pointer ${
         isCurrentPageBookmarked
           ? "text-red-500 hover:text-red-400"
-          : isDarkTitlebar
+          : isLightTitlebarIcons
             ? "text-white/80 hover:text-white"
             : "text-neutral-600 hover:text-neutral-800"
       }`}
       style={{
-        filter: isDarkTitlebar
-          ? "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6))"
-          : undefined,
+        filter: titleBarIconShadow,
       }}
     >
       <BookmarkSimple
@@ -274,15 +318,12 @@ export function BooksAppComponent({
       className={`shrink-0 w-5 h-5 min-h-5 max-h-5 flex items-center justify-center transition-colors ${
         !isReading
           ? "text-transparent cursor-default"
-          : isDarkTitlebar
+          : isLightTitlebarIcons
             ? "text-white/80 hover:text-white cursor-pointer"
             : "text-neutral-600 hover:text-neutral-800 cursor-pointer"
       }`}
       style={{
-        filter:
-          isReading && isDarkTitlebar
-            ? "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6))"
-            : undefined,
+        filter: isReading ? titleBarIconShadow : undefined,
       }}
       disabled={!isReading}
     >
@@ -298,13 +339,14 @@ export function BooksAppComponent({
       menuBar={menuBar}
       windowFrameProps={{
         // Shelf has its own header, so the window titlebar shows nothing there;
-        // while reading, the book title appears in hover-revealed chrome.
+        // while reading, the book title stays visible over the reading background.
         title: isReading && activeBook ? activeBookTitle || activeBook.name : "",
         onClose,
         isForeground,
         appId: "books",
         material: "notitlebar",
-        disableTitlebarAutoHide: !isReading,
+        disableTitlebarAutoHide: true,
+        titleBarAppearance: readingTitleBarAppearance,
         skipInitialSound,
         instanceId,
         onNavigateNext,
@@ -422,6 +464,7 @@ export function BooksAppComponent({
             containerRef={contentRef}
             settings={settings}
             osIsDark={isDarkMode}
+            topInset={isMacOSTheme ? 24 : 0}
             progressPct={progressByPath[closingBook.path]?.percentage ?? 0}
             onDone={finishClosing}
           />

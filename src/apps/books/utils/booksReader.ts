@@ -1,5 +1,8 @@
 import {
+  BOOKS_FONT_SIZE_MAX,
+  BOOKS_FONT_SIZE_MIN,
   clampBooksLineHeight,
+  DEFAULT_BOOKS_SETTINGS,
   normalizeBooksCustomColor,
   type BooksReaderSettings,
   type BooksThemeOverride,
@@ -803,9 +806,19 @@ export function buildEpubTheme(
           widows: "2",
         };
 
+  const fontSizePct = Number.isFinite(settings.fontSizePct)
+    ? Math.min(BOOKS_FONT_SIZE_MAX, Math.max(BOOKS_FONT_SIZE_MIN, settings.fontSizePct))
+    : DEFAULT_BOOKS_SETTINGS.fontSizePct;
+
   const bodyRules: Record<string, string> = {
     background: `${palette.background} !important`,
     color: `${palette.text} !important`,
+    // Keep text sizing strictly driven by `settings.fontSizePct` — never
+    // width-dependent publisher media queries/viewport units or browser
+    // multi-column text autosizing.
+    "font-size": `${fontSizePct}% !important`,
+    "-webkit-text-size-adjust": "100% !important",
+    "text-size-adjust": "100% !important",
     ...lineHeightRule,
     "padding-top": "0 !important",
     "padding-bottom": "0 !important",
@@ -835,7 +848,14 @@ export function buildEpubTheme(
     // A transparent reading background only works when the publisher's own
     // root background can't paint over it (iframes are transparent by
     // default, but EPUB CSS often sets `html { background: … }`).
-    html: { background: `${palette.background} !important` },
+    // Pin root `font-size` to 16px and disable text-size-adjust so text size
+    // never scales with window/iframe width or single- vs double-page spread.
+    html: {
+      background: `${palette.background} !important`,
+      "font-size": "16px !important",
+      "-webkit-text-size-adjust": "100% !important",
+      "text-size-adjust": "100% !important",
+    },
     body: bodyRules,
     // Catch-all: force the reading color on EVERY element except links, so no
     // publisher rule (incl. colors on span/div/blockquote/table cells, etc.)
@@ -933,6 +953,9 @@ export function buildFontFaceCss(origin: string): string {
 `.trim();
 }
 
+/** Minimum epub.js render-host width (px) at which two-page spreads activate. */
+export const BOOKS_SPREAD_MIN_WIDTH = 560;
+
 /** Map the column-mode setting to an epub.js spread value. */
 export function columnModeToSpread(
   columnMode: BooksReaderSettings["columnMode"]
@@ -946,6 +969,34 @@ export function columnModeToSpread(
     default:
       return "auto";
   }
+}
+
+/**
+ * Resolve the actual displayed spread count (`1` or `2`) matching epub.js's
+ * paginated layout. epub.js's `Layout.calculate()` switches to a single column
+ * (`divisor = 1`) whenever the render host is narrower than `minSpreadWidth`,
+ * even when `columnMode` is `"double"` (`spread: "always"`).
+ */
+export function resolveEffectiveSpread({
+  columnMode,
+  isVerticalText,
+  renderHostWidth,
+  layoutDivisor,
+  minSpreadWidth = BOOKS_SPREAD_MIN_WIDTH,
+}: {
+  columnMode: BooksReaderSettings["columnMode"];
+  isVerticalText?: boolean;
+  renderHostWidth: number;
+  layoutDivisor?: number | null;
+  minSpreadWidth?: number;
+}): 1 | 2 {
+  if (isVerticalText || columnMode === "single") {
+    return 1;
+  }
+  if (layoutDivisor === 1 || layoutDivisor === 2) {
+    return layoutDivisor;
+  }
+  return renderHostWidth >= minSpreadWidth ? 2 : 1;
 }
 
 /** Deterministic pastel-ish spine color for a fallback cover, from a string. */

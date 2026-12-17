@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   BOOKS_EDGE_TAP_RATIO,
+  edgeSideToTurnDirection,
   resolveBooksEdgeTapDirection,
+  resolveBooksOuterEdgeSide,
 } from "../../../src/apps/books/utils/booksEdgeTap";
 
 const base = {
@@ -76,5 +78,34 @@ describe("Books edge-tap navigation", () => {
     expect(source).toContain("resolveBooksEdgeTapDirection({");
     expect(source).not.toContain('aria-label={isVerticalText ? "Next page"');
     expect(source).not.toContain("w-[14%]");
+  });
+
+  test("covers binding surround, leaf edges, and wide margins with no dead gap", () => {
+    // Very outer edges (leather rim & stacked leaf edges at x = 2 and x = width - 2).
+    expect(
+      resolveBooksOuterEdgeSide({ xInHost: 2, hostWidth: 720, sideClearance: 24 })
+    ).toBe("left");
+    expect(
+      resolveBooksOuterEdgeSide({ xInHost: 718, hostWidth: 720, sideClearance: 24 })
+    ).toBe("right");
+
+    // Wide margins (sideClearance = 64px + ~16px rail = 80px) must have no dead zone.
+    expect(
+      resolveBooksOuterEdgeSide({ xInHost: 84, hostWidth: 420, sideClearance: 64 })
+    ).toBe("left");
+    expect(
+      resolveBooksOuterEdgeSide({ xInHost: 336, hostWidth: 420, sideClearance: 64 })
+    ).toBe("right");
+
+    // Center reading area returns null so text selection is never intercepted.
+    expect(
+      resolveBooksOuterEdgeSide({ xInHost: 360, hostWidth: 720, sideClearance: 24 })
+    ).toBeNull();
+
+    // Respects LTR and vertical RTL turn directions.
+    expect(edgeSideToTurnDirection("left", Boolean(0))).toBe("prev");
+    expect(edgeSideToTurnDirection("right", Boolean(0))).toBe("next");
+    expect(edgeSideToTurnDirection("left", true)).toBe("next");
+    expect(edgeSideToTurnDirection("right", true)).toBe("prev");
   });
 });
