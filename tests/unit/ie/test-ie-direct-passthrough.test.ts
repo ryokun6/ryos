@@ -21,9 +21,14 @@ describe("isDirectPassthrough", () => {
     expect(classifyIeTarget("https://ryo.lu", ctx)).toBe("ryo");
     expect(classifyIeTarget("https://ryo.lu/journal", ctx)).toBe("ryo");
     expect(classifyIeTarget("ryo.lu", ctx)).toBe("ryo");
+    expect(classifyIeTarget("https://lake.ryo.lu", ctx)).toBe("ryo");
+    expect(classifyIeTarget("https://lake.ryo.lu/feed?sort=recent#top", ctx)).toBe("ryo");
+    expect(classifyIeTarget("lake.ryo.lu/path?q=1", ctx)).toBe("ryo");
     expect(classifyIeTarget("https://www.ryo.lu", ctx)).toBe("ryo-subdomain");
     expect(classifyIeTarget("https://os.ryo.lu/docs", ctx)).toBe("app");
     expect(DIRECT_PASSTHROUGH_DOMAINS).not.toContain("ryo.lu");
+    expect(DIRECT_PASSTHROUGH_DOMAINS).not.toContain("lake.ryo.lu");
+    expect(isDirectPassthrough("https://lake.ryo.lu")).toBeFalsy();
     expect(isDirectPassthrough("https://ryo.lu")).toBe(false);
   });
 
