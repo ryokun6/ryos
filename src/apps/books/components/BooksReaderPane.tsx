@@ -128,6 +128,11 @@ import {
   type CurlPhysicalDir,
   type CurlVerticalEdge,
 } from "../utils/booksPageCurl";
+import {
+  captureEpubPageSnapshot,
+  createSameChapterPeekSnapshot,
+  type EpubPageSnapshot,
+} from "../utils/booksPageSnapshot";
 import type {
   BooksLibraryEntry,
   BookOriginRect,
@@ -536,6 +541,7 @@ export const BooksReaderPane = forwardRef<
   ref
 ) {
   const viewportRef = useRef<HTMLDivElement>(null);
+  const paperWellRef = useRef<HTMLDivElement>(null);
   const renderHostRef = useRef<HTMLDivElement>(null);
   const bookRef = useRef<Book | null>(null);
   const renditionRef = useRef<Rendition | null>(null);
@@ -574,6 +580,7 @@ export const BooksReaderPane = forwardRef<
     createChineseScriptConversionSession()
   );
   const pageCurlRef = useRef<BookPageCurlHandle>(null);
+  const turnSeqRef = useRef(0);
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
   const initialCfiRef = useRef(initialCfi);
@@ -1867,6 +1874,7 @@ export const BooksReaderPane = forwardRef<
   useResizeObserverWithRef(
     renderHostRef,
     (resizeEntry) => {
+      turnSeqRef.current += 1;
       pageCurlRef.current?.cancel();
       const rendition = renditionRef.current;
       if (!rendition) return;
@@ -1882,27 +1890,50 @@ export const BooksReaderPane = forwardRef<
     { debounce: 80 }
   );
 
-  const executePageTurn = useCallback((dir: "next" | "prev"): boolean => {
-    const rendition = renditionRef.current;
-    if (!rendition) return false;
-    const state = navigationStateRef.current;
-    if (dir === "prev" && !state.canGoPreviousPage) return false;
-    if (dir === "next" && !state.canGoNextPage) return false;
-    const action = dir === "next" ? rendition.next() : rendition.prev();
-    void Promise.resolve(action).finally(() => {
-      // The flip scrolls synchronously; read the visible column on the next
-      // frame so synced progress follows the page the reader just turned to,
-      // even when `relocated` still describes the section start.
-      requestAnimationFrame(() => {
-        publishReadingProgressRef.current({});
-      });
-    });
-    return true;
+  const captureCurrentPageSnapshot = useCallback((): EpubPageSnapshot | null => {
+    const rendition = renditionRef.current as unknown as
+      | { manager?: { layout?: { delta?: number } } }
+      | null;
+    const layoutDelta = rendition?.manager?.layout?.delta;
+    return captureEpubPageSnapshot(
+      renderHostRef.current,
+      paperWellRef.current,
+      layoutDelta
+    );
   }, []);
+
+  const executePageTurnAsync = useCallback(
+    async (dir: "next" | "prev"): Promise<boolean> => {
+      const rendition = renditionRef.current;
+      if (!rendition) return false;
+      const state = navigationStateRef.current;
+      if (dir === "prev" && !state.canGoPreviousPage) return false;
+      if (dir === "next" && !state.canGoNextPage) return false;
+
+      const action = dir === "next" ? rendition.next() : rendition.prev();
+      // Await epub.js navigation (capped so a slow chapter never freezes the turn)
+      // plus one animation frame so the live destination page is painted underneath.
+      await Promise.race([
+        Promise.resolve(action).catch(() => {}),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 650)),
+      ]);
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      );
+      publishReadingProgressRef.current({});
+      return true;
+    },
+    []
+  );
 
   const turnPage = useCallback(
     (dir: "next" | "prev", yRatio?: number) => {
-      if (!executePageTurn(dir)) return;
+      const rendition = renditionRef.current;
+      if (!rendition) return;
+      const state = navigationStateRef.current;
+      if (dir === "prev" && !state.canGoPreviousPage) return;
+      if (dir === "next" && !state.canGoNextPage) return;
+
       const isVertical =
         resolveEffectiveTextLayout(
           textLayoutSettingRef.current,
@@ -1910,9 +1941,39 @@ export const BooksReaderPane = forwardRef<
         ) === "vertical";
       const physicalDir: CurlPhysicalDir =
         dir === (isVertical ? "prev" : "next") ? 1 : -1;
-      pageCurlRef.current?.startTapTurn(physicalDir, yRatio);
+
+      const reduced =
+        typeof window !== "undefined" &&
+        !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (reduced) {
+        pageCurlRef.current?.cancel();
+        void executePageTurnAsync(dir);
+        return;
+      }
+
+      // Finish any prior in-flight curl so we snapshot the real current page.
+      pageCurlRef.current?.finish();
+      const outgoingSnapshot = captureCurrentPageSnapshot();
+      const seq = ++turnSeqRef.current;
+
+      // Freeze the exact outgoing page on screen while epub.js renders the next/prev page.
+      pageCurlRef.current?.prepareTurn(physicalDir, outgoingSnapshot);
+
+      void executePageTurnAsync(dir).then((moved) => {
+        if (turnSeqRef.current !== seq) return;
+        if (!moved) {
+          pageCurlRef.current?.cancel();
+          return;
+        }
+        const incomingSnapshot = captureCurrentPageSnapshot();
+        pageCurlRef.current?.playPreparedTurn(
+          physicalDir,
+          yRatio,
+          incomingSnapshot
+        );
+      });
     },
-    [executePageTurn]
+    [captureCurrentPageSnapshot, executePageTurnAsync]
   );
 
   // Read-aloud (browser TTS). Utterances use the book's language (falling
@@ -2221,6 +2282,19 @@ export const BooksReaderPane = forwardRef<
           swipeStart.dragging = true;
           swipeStart.turnDir = turnDir;
           swipeStart.physicalDir = dx < 0 ? 1 : -1;
+          const outgoingSnapshot = captureCurrentPageSnapshot();
+          const peekSnapshot = outgoingSnapshot
+            ? createSameChapterPeekSnapshot(
+                outgoingSnapshot,
+                swipeStart.physicalDir
+              )
+            : null;
+          pageCurlRef.current?.beginDrag(
+            swipeStart.physicalDir,
+            swipeStart.edge,
+            outgoingSnapshot,
+            peekSnapshot
+          );
         }
 
         const dt = event.timeStamp - swipeStart.lastTime;
@@ -2248,12 +2322,7 @@ export const BooksReaderPane = forwardRef<
           height: swipeStart.hostHeight,
           edge: swipeStart.edge,
         });
-        pageCurlRef.current?.updateDrag(
-          swipeStart.physicalDir,
-          pos,
-          slope,
-          swipeStart.edge
-        );
+        pageCurlRef.current?.updateDrag(pos, slope, swipeStart.edge);
       };
 
       const handleTouchCancel = () => {
@@ -2296,9 +2365,16 @@ export const BooksReaderPane = forwardRef<
                 viewportWidth: start.hostWidth,
               }));
           const turnDir = start.turnDir;
-          pageCurlRef.current?.releaseDrag(complete, velocity, () => {
-            executePageTurn(turnDir);
-          });
+          pageCurlRef.current?.releaseDrag(
+            complete,
+            velocity,
+            complete
+              ? async () => {
+                  const moved = await executePageTurnAsync(turnDir);
+                  return moved ? captureCurrentPageSnapshot() : null;
+                }
+              : undefined
+          );
           return;
         }
 
@@ -2360,7 +2436,14 @@ export const BooksReaderPane = forwardRef<
         // rendition may already be destroyed
       }
     };
-  }, [executePageTurn, getRendition, isReady, turnPage, updateEdgeHover]);
+  }, [
+    captureCurrentPageSnapshot,
+    executePageTurnAsync,
+    getRendition,
+    isReady,
+    turnPage,
+    updateEdgeHover,
+  ]);
 
   // Copy feedback: the copy glyph swaps to a check for a beat instead of
   // raising a toast. Failure still surfaces as a toast.
@@ -2734,6 +2817,7 @@ export const BooksReaderPane = forwardRef<
     (target: string, step: string) => {
       const rendition = renditionRef.current;
       if (!rendition || !target) return;
+      turnSeqRef.current += 1;
       pageCurlRef.current?.cancel();
       Promise.resolve(rendition.display(target)).catch((error) =>
         appendDebugEvent(step, error, "error")
@@ -2879,6 +2963,16 @@ export const BooksReaderPane = forwardRef<
           if (Math.abs(dx) < 6) return;
           if (travel <= 0) return;
           dragged = true;
+          const outgoingSnapshot = captureCurrentPageSnapshot();
+          const peekSnapshot = outgoingSnapshot
+            ? createSameChapterPeekSnapshot(outgoingSnapshot, physicalDir)
+            : null;
+          pageCurlRef.current?.beginDrag(
+            physicalDir,
+            edge,
+            outgoingSnapshot,
+            peekSnapshot
+          );
         }
         const dt = moveEvent.timeStamp - lastTime;
         if (dt > 0) {
@@ -2901,13 +2995,28 @@ export const BooksReaderPane = forwardRef<
           height: hostRect.height,
           edge,
         });
-        pageCurlRef.current?.updateDrag(physicalDir, pos, slope, edge);
+        pageCurlRef.current?.updateDrag(pos, slope, edge);
       };
+
+      const pointerId = event.pointerId;
+      const captureHost = event.currentTarget;
+      try {
+        captureHost.setPointerCapture(pointerId);
+      } catch {
+        // ignore in environments without pointer capture
+      }
 
       const detach = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onEnd);
         window.removeEventListener("pointercancel", onEnd);
+        try {
+          if (captureHost.hasPointerCapture?.(pointerId)) {
+            captureHost.releasePointerCapture(pointerId);
+          }
+        } catch {
+          // ignore
+        }
         if (marginDragCleanupRef.current === detach) {
           marginDragCleanupRef.current = null;
         }
@@ -2936,9 +3045,16 @@ export const BooksReaderPane = forwardRef<
             distancePx: travel,
             viewportWidth: hostRect.width,
           });
-        pageCurlRef.current?.releaseDrag(complete, releaseVel, () => {
-          executePageTurn(turnDir);
-        });
+        pageCurlRef.current?.releaseDrag(
+          complete,
+          releaseVel,
+          complete
+            ? async () => {
+                const moved = await executePageTurnAsync(turnDir);
+                return moved ? captureCurrentPageSnapshot() : null;
+              }
+            : undefined
+        );
       };
 
       marginDragCleanupRef.current = detach;
@@ -2946,7 +3062,13 @@ export const BooksReaderPane = forwardRef<
       window.addEventListener("pointerup", onEnd);
       window.addEventListener("pointercancel", onEnd);
     },
-    [executePageTurn, isReady, sideClearance, turnPage]
+    [
+      captureCurrentPageSnapshot,
+      executePageTurnAsync,
+      isReady,
+      sideClearance,
+      turnPage,
+    ]
   );
 
   const volumeStyle = useMemo(
@@ -2991,6 +3113,7 @@ export const BooksReaderPane = forwardRef<
       {/* Inner page block holding the live epub.js surface, paper grain,
           center gutter/spine shadow, crimson bookmark ribbon, and page curl. */}
       <div
+        ref={paperWellRef}
         className="books-paper-well"
         style={{ backgroundColor: palette.background }}
       >
@@ -3619,6 +3742,7 @@ export const BooksReaderPane = forwardRef<
           viewportHeight={openFlight.to.height}
           spread={effectiveSpread}
           progressPct={progressPct}
+          isDarkShelf={osIsDark}
           finish={tactileFinish}
           overlayBackground={overlayBackground}
           onComplete={() => setCoverVisible(false)}

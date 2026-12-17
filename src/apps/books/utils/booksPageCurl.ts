@@ -38,7 +38,7 @@ export interface PageCurlGeometry {
   visible: boolean;
   /** Clip-path for the outgoing front page (hiding what has already peeled away). */
   keptClipPath: string;
-  /** Clip-path for the peeled corner area exposed during a pre-commit drag preview. */
+  /** Clip-path for the peeled corner area exposed during drag preview & cast-shadow clipping. */
   peeledClipPath: string;
   /** Clip-path for the curled-back reverse leaf. */
   bentClipPath: string;
@@ -50,7 +50,7 @@ export interface PageCurlGeometry {
   glossTransform: string;
   /** Opacity of both cast shadow and specular gloss bands. */
   bandOpacity: number;
-  /** Opacity of the faint verso ghosting on the curled-back leaf. */
+  /** Opacity of the faint verso ghosting on the curled-back leaf (single-page mode). */
   versoOpacity: number;
   /** Half-height (diagonal span) used to size the shadow & gloss bands. */
   bandHalfHeight: number;
@@ -58,9 +58,48 @@ export interface PageCurlGeometry {
   bandRadius: number;
 }
 
-function toPolygonClipPath(points: ReadonlyArray<readonly [number, number]>): string {
-  if (points.length < 3) return "inset(100%)";
-  return `polygon(${points
+/**
+ * Remove near-duplicate consecutive vertices and reject degenerate zero-area
+ * polygons so `clip-path: polygon(...)` never rasterizes 1px stray hairlines.
+ */
+function sanitizePolygon(
+  points: ReadonlyArray<readonly [number, number]>
+): Array<[number, number]> {
+  const cleaned: Array<[number, number]> = [];
+  for (const [x, y] of points) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const prev = cleaned[cleaned.length - 1];
+    if (prev && Math.hypot(x - prev[0], y - prev[1]) < 0.15) continue;
+    cleaned.push([x, y]);
+  }
+  while (
+    cleaned.length > 1 &&
+    Math.hypot(
+      cleaned[0][0] - cleaned[cleaned.length - 1][0],
+      cleaned[0][1] - cleaned[cleaned.length - 1][1]
+    ) < 0.15
+  ) {
+    cleaned.pop();
+  }
+  if (cleaned.length < 3) return [];
+
+  // Shoelace area check — discard razor-thin slivers (< 0.5 px^2) that cause seam lines.
+  let twiceArea = 0;
+  for (let i = 0; i < cleaned.length; i++) {
+    const [x1, y1] = cleaned[i];
+    const [x2, y2] = cleaned[(i + 1) % cleaned.length];
+    twiceArea += x1 * y2 - x2 * y1;
+  }
+  if (Math.abs(twiceArea) < 1) return [];
+  return cleaned;
+}
+
+function toPolygonClipPath(
+  points: ReadonlyArray<readonly [number, number]>
+): string {
+  const clean = sanitizePolygon(points);
+  if (clean.length < 3) return "inset(100%)";
+  return `polygon(${clean
     .map(([x, y]) => `${x.toFixed(2)}px ${y.toFixed(2)}px`)
     .join(",")})`;
 }
@@ -78,10 +117,10 @@ export function computePageCurlGeometry(
   const rad = Math.min(78, w * 0.15);
 
   const rawT = clamp(input.t, 0, 1);
-  if (W <= 0 || H <= 0 || rawT < 0.0001 || rawT >= 1) {
+  if (W <= 0 || H <= 0 || rawT < 0.002 || rawT >= 0.998) {
     return {
       visible: false,
-      keptClipPath: rawT >= 1 !== returning ? "inset(100%)" : "none",
+      keptClipPath: rawT >= 0.998 !== returning ? "inset(100%)" : "none",
       peeledClipPath: "inset(100%)",
       bentClipPath: "inset(100%)",
       sheetTransform: "none",
@@ -98,7 +137,7 @@ export function computePageCurlGeometry(
   let slope = Math.max(0, Number.isFinite(input.slope) ? input.slope : 0);
   const dir: CurlPhysicalDir = returning ? (input.dir > 0 ? -1 : 1) : input.dir;
   if (returning) {
-    slope = Math.min(slope, (t * w) / Math.max(1, H) * 0.65);
+    slope = Math.min(slope, ((t * w) / Math.max(1, H)) * 0.65);
     t = 1 - t;
   }
 
@@ -136,7 +175,9 @@ export function computePageCurlGeometry(
       const r = d / (d - h);
       const X = x + (u - x) * r;
       const Y = y + (v - y) * r;
-      kept.push([X - leftOffset + a * 0.65, Y + b * 0.65]);
+      // Keep exact shared fold intersection points (no offset) so the seam
+      // between the outgoing leaf and curled backface never leaves a gap/line.
+      kept.push([X - leftOffset, Y]);
       peeled.push([X, Y]);
       bent.push([X, Y]);
     }
@@ -151,6 +192,7 @@ export function computePageCurlGeometry(
   const sheetTransform = `matrix(${(m * sign).toFixed(5)},${(n * sign).toFixed(5)},${n.toFixed(5)},${o.toFixed(5)},${(m * tx + 2 * a * c).toFixed(2)},${(n * tx + 2 * b * c).toFixed(2)})`;
 
   const lift = Math.pow(Math.sin(Math.PI * t), 0.62);
+  const edgeFade = clamp(Math.min(t, 1 - t) / 0.04, 0, 1);
   const foldX = px - (a * w * t) / Math.abs(a);
   const foldY = py - (b * w * t) / Math.abs(a) - D;
   const angle = Math.atan2(b, a);
@@ -165,8 +207,8 @@ export function computePageCurlGeometry(
     sheetTransform,
     castTransform: `${bandPrefix}${scaleFactor.toFixed(4)})`,
     glossTransform: `${bandPrefix}${(-scaleFactor).toFixed(4)})`,
-    bandOpacity: Math.min(1, 4 * lift),
-    versoOpacity: lift * (spread ? 0.08 : 0.14),
+    bandOpacity: Math.min(1, 3.6 * lift) * edgeFade,
+    versoOpacity: lift * edgeFade * (spread ? 0.06 : 0.11),
     bandHalfHeight: D,
     bandRadius: rad,
   };

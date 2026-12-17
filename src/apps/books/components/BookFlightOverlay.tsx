@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from "react";
+import { useTranslation } from "react-i18next";
 import type { BooksLibraryEntry } from "../hooks/useBooksLogic";
 import type { BookCoverInfo } from "../utils/useBookCover";
 import {
@@ -24,6 +25,8 @@ interface BookFlightOverlayProps {
   viewportHeight: number;
   spread: 1 | 2;
   progressPct: number;
+  /** Match dark-mode shelf cover dimming at the resting shelf end of the flight. */
+  isDarkShelf?: boolean;
   finish: BooksTactileFinish;
   overlayBackground: string;
   onComplete: () => void;
@@ -38,9 +41,11 @@ function prefersReducedMotion(): boolean {
  * 3D hardcover book open/close flight transition adapted from bookcase's
  * `#shell` / `#board` / `#lining` / `#oblique` / `#cast` choreography.
  *
- * Uses GPU-composited Web Animations API keyframes with automatic fallback to a
- * short fade when `prefers-reduced-motion: reduce` is active or WAAPI is
- * unavailable.
+ * The cover inside `.books-flight-jacket` is laid out at the exact resting
+ * shelf dimensions (`originRect.width × originRect.height`) and scaled up to
+ * the flight jacket so that at `t = 0` (`scale3d(originRect.width / leafWidth,
+ * originRect.height / viewportHeight, 1)`) the cover crop, typography scale,
+ * and position match the resting `ShelfBook` pixel-for-pixel with zero shift.
  */
 export function BookFlightOverlay({
   direction,
@@ -53,15 +58,18 @@ export function BookFlightOverlay({
   viewportHeight,
   spread,
   progressPct,
+  isDarkShelf = false,
   finish,
   overlayBackground,
   onComplete,
 }: BookFlightOverlayProps) {
+  const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
   const shadeRef = useRef<HTMLDivElement>(null);
   const castRef = useRef<HTMLDivElement>(null);
   const volumeRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
+  const jacketRef = useRef<HTMLDivElement>(null);
   const liningRef = useRef<HTMLDivElement>(null);
   const boardShadeRef = useRef<HTMLDivElement>(null);
   const obliqueRef = useRef<HTMLDivElement>(null);
@@ -75,6 +83,15 @@ export function BookFlightOverlay({
   const shellLeft = viewportWidth - leafWidth;
   const flightDepth = Math.min(34, Math.max(10, leafWidth * 0.056));
 
+  // Lay out the cover at exact shelf dimensions so `object-cover` crop and
+  // generated fallback typography match the resting shelf book 1:1 at t = 0.
+  const coverW = Math.max(1, originRect.width);
+  const coverH = Math.max(1, originRect.height);
+  const jacketScaleX = leafWidth / coverW;
+  const jacketScaleY = Math.max(1, viewportHeight) / coverH;
+  const isGridCover = coverW >= 60;
+  const percent = Math.round(Math.min(1, Math.max(0, progressPct)) * 100);
+
   useEffect(() => {
     let finished = false;
     const done = () => {
@@ -86,6 +103,7 @@ export function BookFlightOverlay({
     const root = rootRef.current;
     const volume = volumeRef.current;
     const board = boardRef.current;
+    const jacket = jacketRef.current;
     const shade = shadeRef.current;
     const cast = castRef.current;
     const lining = liningRef.current;
@@ -171,6 +189,14 @@ export function BookFlightOverlay({
       samples.map((s) => ({ transform: s.boardTransform }))
     );
 
+    if (isDarkShelf && jacket) {
+      play(jacket, [
+        { filter: "brightness(0.85)", offset: 0 },
+        { filter: "brightness(1)", offset: 0.35 },
+        { filter: "brightness(1)", offset: 1 },
+      ]);
+    }
+
     play(
       shade,
       samples.map((s) => ({ opacity: s.shadeOpacity }))
@@ -225,6 +251,7 @@ export function BookFlightOverlay({
       }
     };
   }, [
+    isDarkShelf,
     originPose,
     originRect,
     reverse,
@@ -255,7 +282,7 @@ export function BookFlightOverlay({
         style={{
           left: shellLeft,
           width: leafWidth,
-          transformOrigin: `${shellLeft}px 50%`,
+          transformOrigin: "0px 50%",
         }}
       />
       <div
@@ -286,17 +313,44 @@ export function BookFlightOverlay({
           {/* Front hardcover board that swings 0deg -> -180deg on its left spine. */}
           <div ref={boardRef} className="books-flight-board">
             <div
+              ref={jacketRef}
               className="books-flight-jacket"
               style={{ backgroundColor: overlayBackground }}
             >
-              <BookCover
-                title={entry.name}
-                fileName={entry.fileName}
-                info={coverInfo}
-                loading={coverLoading}
-                fit="cover"
-              />
-              <span className="books-cover-lighting" />
+              <div
+                className="books-flight-jacket-inner"
+                style={{
+                  width: coverW,
+                  height: coverH,
+                  transform: `scale(${jacketScaleX}, ${jacketScaleY})`,
+                  borderRadius: isGridCover
+                    ? "4px 2px 2px 4px"
+                    : "3px 2px 2px 3px",
+                }}
+              >
+                <BookCover
+                  title={entry.name}
+                  fileName={entry.fileName}
+                  info={coverInfo}
+                  loading={coverLoading}
+                  fit="cover"
+                  progressInset={isGridCover && percent > 0}
+                />
+                <span
+                  className={
+                    isGridCover
+                      ? "books-cover-lighting"
+                      : "books-cover-lighting-list"
+                  }
+                />
+                {isGridCover && percent > 0 && (
+                  <span className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/55 px-1 py-[2px] text-center text-[9px] font-os-ui text-white">
+                    {percent >= 100
+                      ? t("apps.books.shelf.finished")
+                      : t("apps.books.shelf.percentRead", { percent })}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Inner endpaper / facing left page on the back of the board. */}

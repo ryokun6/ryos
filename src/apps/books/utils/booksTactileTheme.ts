@@ -393,15 +393,19 @@ export function computeBookFlightSample(
     rotationPrefix = `matrix3d(${blended}) `;
   }
 
-  const volumeTransform =
-    `translate3d(${dx.toFixed(2)}px,${dy.toFixed(2)}px,0) ` +
-    `perspective(${perspective.toFixed(1)}px) ` +
-    `${rotationPrefix}` +
-    `rotateZ(${roll.toFixed(3)}deg) ` +
-    `rotateX(${(lean * 5.33).toFixed(3)}deg) ` +
-    `rotateY(${(-lean * 13).toFixed(3)}deg) ` +
-    `translateX(${(-pivot).toFixed(2)}px) ` +
-    `scale3d(${sx.toFixed(4)},${sy.toFixed(4)},${sx.toFixed(4)})`;
+  // At the exact shelf resting pose (t = 0 with no hover pose), emit a flat
+  // 2D-projected transform so perspective/Z cannot introduce subpixel drift on handoff.
+  const isFlatRest = t <= 0.00001 && !rotationPrefix;
+  const volumeTransform = isFlatRest
+    ? `translate3d(${dx.toFixed(3)}px,${dy.toFixed(3)}px,0) scale3d(${sx.toFixed(6)},${sy.toFixed(6)},1)`
+    : `translate3d(${dx.toFixed(2)}px,${dy.toFixed(2)}px,0) ` +
+      `perspective(${perspective.toFixed(1)}px) ` +
+      `${rotationPrefix}` +
+      `rotateZ(${roll.toFixed(3)}deg) ` +
+      `rotateX(${(lean * 5.33).toFixed(3)}deg) ` +
+      `rotateY(${(-lean * 13).toFixed(3)}deg) ` +
+      `translateX(${(-pivot).toFixed(2)}px) ` +
+      `scale3d(${sx.toFixed(5)},${sy.toFixed(5)},${sx.toFixed(5)})`;
 
   const boardShiftX = (hinge * (1 - Math.cos(Math.PI * openness))) / 2;
   const boardTransform = `translateX(${boardShiftX.toFixed(2)}px) rotateY(${(-180 * openness).toFixed(2)}deg)`;

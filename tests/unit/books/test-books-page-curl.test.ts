@@ -6,6 +6,7 @@ import {
   evaluateTapCurlCurve,
   shouldCompleteCurlDrag,
 } from "../../../src/apps/books/utils/booksPageCurl";
+import { resolveSameChapterPeekOffset } from "../../../src/apps/books/utils/booksPageSnapshot";
 
 describe("Books geometric page-curl engine", () => {
   test("hides curl layers at rest (t = 0) and completion (t = 1)", () => {
@@ -179,5 +180,65 @@ describe("Books geometric page-curl engine", () => {
       edge: 1,
     });
     expect(negative).toBe(0);
+  });
+
+  test("suppresses degenerate sliver polygons and fades shadow bands near fold boundaries", () => {
+    for (const t of [0.0001, 0.001, 0.999, 0.9999]) {
+      const geom = computePageCurlGeometry({
+        t,
+        slope: 0.15,
+        dir: 1,
+        edge: 1,
+        width: 800,
+        height: 600,
+        spread: true,
+        returning: false,
+      });
+      expect(geom.visible).toBe(false);
+      expect(geom.bandOpacity).toBe(0);
+    }
+
+    // Near-boundary visible frames stay finite, clean, and smoothly faded.
+    const nearStart = computePageCurlGeometry({
+      t: 0.008,
+      slope: 0.05,
+      dir: 1,
+      edge: 1,
+      width: 800,
+      height: 600,
+      spread: true,
+      returning: false,
+    });
+    expect(nearStart.visible).toBe(true);
+    expect(nearStart.bandOpacity).toBeGreaterThan(0);
+    expect(nearStart.bandOpacity).toBeLessThan(0.5);
+    expect(nearStart.keptClipPath).not.toContain("NaN");
+    expect(nearStart.peeledClipPath).not.toContain("NaN");
+    expect(nearStart.bentClipPath).not.toContain("NaN");
+  });
+
+  test("resolves same-chapter peek offsets safely within chapter iframe bounds", () => {
+    const midChapter = {
+      offsetX: -1276,
+      clipWidth: 638,
+      iframeWidth: 3828,
+      pageDelta: 638,
+    };
+    // Pulling forward (dir = 1) shifts left by one stride.
+    expect(resolveSameChapterPeekOffset(midChapter, 1)).toBe(-1914);
+    // Pulling backward (dir = -1) shifts right by one stride.
+    expect(resolveSameChapterPeekOffset(midChapter, -1)).toBe(-638);
+
+    // At the start of a chapter, peeking backward crosses chapter boundary -> null.
+    expect(
+      resolveSameChapterPeekOffset({ ...midChapter, offsetX: 0 }, -1)
+    ).toBeNull();
+    // At the end of a chapter, peeking forward crosses chapter boundary -> null.
+    expect(
+      resolveSameChapterPeekOffset(
+        { ...midChapter, offsetX: -(3828 - 638) },
+        1
+      )
+    ).toBeNull();
   });
 });

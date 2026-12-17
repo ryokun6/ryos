@@ -129,20 +129,32 @@ export function BookCloseZoom({
 
     const commit = (el: HTMLElement | null, rect: DOMRect | null) => {
       const c = containerRef.current;
-      if (c && el && rect && rect.width > 0 && rect.height > 0) {
+      if (c) {
         const containerRect = c.getBoundingClientRect();
-        const viewport = scroller().getBoundingClientRect();
-        if (visibleEnough(rect, viewport)) {
-          // Hide the resting shelf book during flight so there is no duplicate
-          // copy sitting behind the landing hardcover.
-          el.style.opacity = "0";
-          hiddenDestElRef.current = el;
-          setTarget({
-            top: rect.top - containerRect.top,
-            left: rect.left - containerRect.left,
-            width: rect.width,
-            height: rect.height,
-          });
+        // Synchronize full viewport dimensions with the exact same frame as target
+        // measurement so closing coordinates cannot drift if the window settled.
+        setFull({
+          top: 0,
+          left: 0,
+          width: containerRect.width,
+          height: containerRect.height,
+        });
+        if (el && rect && rect.width > 0 && rect.height > 0) {
+          const viewport = scroller().getBoundingClientRect();
+          if (visibleEnough(rect, viewport)) {
+            // Clear any hover tilt on the parent slot before hiding the cover.
+            el.closest(".books-shelf-slot")?.classList.remove("is-hovered");
+            // Hide the resting shelf book during flight so there is no duplicate
+            // copy sitting behind the landing hardcover.
+            el.style.opacity = "0";
+            hiddenDestElRef.current = el;
+            setTarget({
+              top: rect.top - containerRect.top,
+              left: rect.left - containerRect.left,
+              width: rect.width,
+              height: rect.height,
+            });
+          }
         }
       }
       setReady(true);
@@ -267,6 +279,7 @@ export function BookCloseZoom({
         viewportHeight={full.height}
         spread={spread}
         progressPct={progressPct}
+        isDarkShelf={osIsDark}
         finish={finish}
         overlayBackground={overlayBackground}
         onComplete={finishClose}

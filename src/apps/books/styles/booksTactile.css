@@ -15,70 +15,61 @@
    -------------------------------------------------------------------------- */
 
 .books-cabinet-frame {
-  --books-cabinet-rail: clamp(8px, 1.8vw, 18px);
+  --books-cabinet-rail: 8px;
 }
 
-/* Recessed vertical wooden cabinet uprights framing left & right edges. */
+/* Subtle recessed vertical wooden cabinet side rails along left & right edges. */
 .books-cabinet-uprights {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 2;
-  background:
-    linear-gradient(
-      90deg,
-      rgba(38, 14, 3, 0.56) 0,
-      rgba(68, 32, 10, 0.34) var(--books-cabinet-rail),
-      rgba(28, 10, 2, 0.24) calc(var(--books-cabinet-rail) + 1px),
-      transparent calc(var(--books-cabinet-rail) + 28px),
-      transparent calc(100% - var(--books-cabinet-rail) - 28px),
-      rgba(28, 10, 2, 0.24) calc(100% - var(--books-cabinet-rail) - 1px),
-      rgba(68, 32, 10, 0.34) calc(100% - var(--books-cabinet-rail)),
-      rgba(38, 14, 3, 0.56) 100%
-    );
+  background: linear-gradient(
+    90deg,
+    rgba(38, 14, 3, 0.42) 0,
+    rgba(58, 26, 8, 0.22) var(--books-cabinet-rail),
+    transparent calc(var(--books-cabinet-rail) + 18px),
+    transparent calc(100% - var(--books-cabinet-rail) - 18px),
+    rgba(58, 26, 8, 0.22) calc(100% - var(--books-cabinet-rail)),
+    rgba(38, 14, 3, 0.42) 100%
+  );
   box-shadow:
-    inset 1px 0 0 rgba(255, 224, 168, 0.14),
-    inset -1px 0 0 rgba(255, 224, 168, 0.14);
+    inset 1px 0 0 rgba(255, 224, 168, 0.12),
+    inset -1px 0 0 rgba(255, 224, 168, 0.12);
 }
 
 .books-cabinet-frame[data-dark="true"] .books-cabinet-uprights {
-  background:
-    linear-gradient(
-      90deg,
-      rgba(16, 6, 2, 0.68) 0,
-      rgba(34, 16, 6, 0.42) var(--books-cabinet-rail),
-      rgba(12, 4, 1, 0.32) calc(var(--books-cabinet-rail) + 1px),
-      transparent calc(var(--books-cabinet-rail) + 30px),
-      transparent calc(100% - var(--books-cabinet-rail) - 30px),
-      rgba(12, 4, 1, 0.32) calc(100% - var(--books-cabinet-rail) - 1px),
-      rgba(34, 16, 6, 0.42) calc(100% - var(--books-cabinet-rail)),
-      rgba(16, 6, 2, 0.68) 100%
-    );
-}
-
-/* Warm reflected light above each shelf face + soft overhang shadow from above. */
-.books-shelf-bay {
-  position: relative;
-  isolation: isolate;
   background: linear-gradient(
-    to bottom,
-    rgba(34, 13, 3, 0.32) 0%,
-    rgba(40, 15, 2, 0.12) 14%,
-    transparent 38%,
-    rgba(255, 212, 125, 0.08) 76%,
-    rgba(255, 204, 104, 0.18) 88%,
-    transparent 94%
+    90deg,
+    rgba(16, 6, 2, 0.56) 0,
+    rgba(30, 14, 5, 0.3) var(--books-cabinet-rail),
+    transparent calc(var(--books-cabinet-rail) + 20px),
+    transparent calc(100% - var(--books-cabinet-rail) - 20px),
+    rgba(30, 14, 5, 0.3) calc(100% - var(--books-cabinet-rail)),
+    rgba(16, 6, 2, 0.56) 100%
   );
 }
 
-.books-cabinet-frame[data-dark="true"] .books-shelf-bay {
+/* Gentle reflected light directly above the wooden ledge — never casts a
+   second shadow under shelves (WoodShelfLedge already casts the ledge shadow). */
+.books-shelf-bay {
+  position: relative;
+}
+
+.books-shelf-bay-books {
   background: linear-gradient(
-    to bottom,
-    rgba(12, 5, 1, 0.45) 0%,
-    rgba(18, 7, 2, 0.18) 16%,
-    transparent 44%,
-    rgba(180, 130, 70, 0.05) 80%,
-    transparent 94%
+    to top,
+    rgba(255, 212, 128, 0.14) 0%,
+    rgba(255, 212, 128, 0.05) 18%,
+    transparent 42%
+  );
+}
+
+.books-cabinet-frame[data-dark="true"] .books-shelf-bay-books {
+  background: linear-gradient(
+    to top,
+    rgba(180, 130, 70, 0.06) 0%,
+    transparent 36%
   );
 }
 
@@ -606,7 +597,6 @@
   z-index: 50;
   pointer-events: none;
   overflow: hidden;
-  perspective: 1900px;
 }
 
 .books-flight-shade {
@@ -619,8 +609,7 @@
 .books-flight-cast {
   position: absolute;
   inset-block: 0;
-  right: 0;
-  transform-origin: left center;
+  transform-origin: 0 50%;
   border-radius: 5px;
   box-shadow: 9px 18px 26px rgba(21, 7, 2, 0.92);
   opacity: 0;
@@ -636,7 +625,6 @@
 .books-flight-shell {
   position: absolute;
   inset-block: 0;
-  right: 0;
   transform-style: preserve-3d;
 }
 
@@ -714,13 +702,21 @@
 }
 
 .books-flight-jacket {
-  border-radius: 2px 5px 5px 2px;
+  border-radius: 4px 2px 2px 4px;
   overflow: hidden;
   box-shadow:
     inset 3px 0 5px rgba(0, 0, 0, 0.25),
     inset -1px 1px 0 rgba(255, 255, 255, 0.34),
     0 5px 14px rgba(41, 19, 0, 0.44);
-  transform: translateZ(0.65px);
+  transform: translateZ(0.2px);
+}
+
+.books-flight-jacket-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
 }
 
 .books-flight-lining {
@@ -764,14 +760,34 @@
   inset: 0;
   transform-origin: 0 0;
   pointer-events: none;
+  overflow: hidden;
 }
 
-.books-curl-outgoing {
+.books-curl-pane {
   position: absolute;
   top: 0;
   bottom: 0;
   pointer-events: none;
   overflow: hidden;
+}
+
+.books-curl-snapshot-clip {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.books-curl-snapshot-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: block;
+  background: transparent;
+  pointer-events: none;
+  transform-origin: 0 0;
 }
 
 .books-curl-band {
@@ -788,20 +804,8 @@
   inset: 0;
   transform-origin: 0 0;
   pointer-events: none;
+  overflow: hidden;
   will-change: transform;
-}
-
-/* Subtle horizontal verso lines that hint at printed text on the reverse side. */
-.books-curl-verso-lines {
-  position: absolute;
-  inset: 10% 11%;
-  background: repeating-linear-gradient(
-    to bottom,
-    var(--books-curl-verso, rgba(44, 34, 24, 0.06)) 0 2px,
-    transparent 2px 15px
-  );
-  border-radius: 1px;
-  pointer-events: none;
 }
 
 /* --------------------------------------------------------------------------

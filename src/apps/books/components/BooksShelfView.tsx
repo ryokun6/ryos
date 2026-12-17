@@ -232,7 +232,7 @@ export function BooksShelfView({
                         the upper face (negative margin overlaps the ledge by half
                         the 12px face); z-[1] keeps books in front of that face. */}
                     <div
-                      className="relative z-[1] flex items-end gap-5"
+                      className="books-shelf-bay-books relative z-[1] flex items-end gap-5"
                       style={{
                         paddingLeft: SHELF_GUTTER,
                         paddingRight: SHELF_GUTTER,
@@ -263,7 +263,10 @@ export function BooksShelfView({
                     className="books-shelf-bay relative"
                     aria-hidden
                   >
-                    <div style={{ minHeight: 168, marginBottom: -6 }} />
+                    <div
+                      className="books-shelf-bay-books"
+                      style={{ minHeight: 168, marginBottom: -6 }}
+                    />
                     <WoodShelfLedge isDark={isDarkMode} />
                   </div>
                 ))}

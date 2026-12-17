@@ -164,12 +164,63 @@ describe("Books tactile finishes and 3D motion", () => {
     expect(sample.obliqueOpacity).toBeGreaterThan(0);
   });
 
-  test("tactile stylesheet respects prefers-reduced-motion and has no external hotlinks", async () => {
+  test("close-flight resting frame (t = 0) aligns pixel-for-pixel with target shelf cover", () => {
+    const cases = [
+      { viewportWidth: 718, viewportHeight: 558, spread: 2 as const, origin: { left: 32, top: 64, width: 104, height: 160 } },
+      { viewportWidth: 420, viewportHeight: 620, spread: 1 as const, origin: { left: 32, top: 268, width: 104, height: 160 } },
+      { viewportWidth: 960, viewportHeight: 600, spread: 2 as const, origin: { left: 16, top: 82, width: 36, height: 52 } },
+      { viewportWidth: 500, viewportHeight: 520, spread: 1 as const, origin: { left: 260, top: 140, width: 104, height: 160 } },
+    ];
+
+    for (const c of cases) {
+      const sample = computeBookFlightSample(0, {
+        ...c,
+        reverse: true,
+        pose: null,
+      });
+      // At t = 0 with no hover pose, the transform must be flat (no perspective Z drift).
+      expect(sample.volumeTransform).not.toContain("perspective(");
+      const match = sample.volumeTransform.match(
+        /^translate3d\(([-\d.]+)px,([-\d.]+)px,0\) scale3d\(([-\d.]+),([-\d.]+),1\)$/
+      );
+      expect(match).not.toBeNull();
+      const [, dxStr, dyStr, sxStr, syStr] = match!;
+      const dx = Number(dxStr);
+      const dy = Number(dyStr);
+      const sx = Number(sxStr);
+      const sy = Number(syStr);
+
+      const leafWidth = c.viewportWidth / c.spread;
+      const shellLeft = c.viewportWidth - leafWidth;
+      const originX = shellLeft;
+      const originY = c.viewportHeight / 2;
+
+      const project = (px: number, py: number) => ({
+        x: originX + (px - originX) * sx + dx,
+        y: originY + (py - originY) * sy + dy,
+      });
+
+      const topLeft = project(shellLeft, 0);
+      const bottomRight = project(shellLeft + leafWidth, c.viewportHeight);
+
+      expect(Math.abs(topLeft.x - c.origin.left)).toBeLessThan(0.01);
+      expect(Math.abs(topLeft.y - c.origin.top)).toBeLessThan(0.01);
+      expect(Math.abs(bottomRight.x - topLeft.x - c.origin.width)).toBeLessThan(0.01);
+      expect(Math.abs(bottomRight.y - topLeft.y - c.origin.height)).toBeLessThan(0.01);
+    }
+  });
+
+  test("tactile stylesheet respects prefers-reduced-motion, has no external hotlinks, and avoids duplicate shelf shadows or fake curl lines", async () => {
     const css = await Bun.file(
       "src/apps/books/styles/booksTactile.css"
     ).text();
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
     expect(css).not.toContain("bookcase.ghosttyped.chatgpt.site");
     expect(css).not.toMatch(/url\(\s*["']?https?:\/\//i);
+    // Fake verso lines and double perspective on flight root must remain removed.
+    expect(css).not.toContain("books-curl-verso-lines");
+    // `.books-shelf-bay` must not paint a top-down dark shadow duplicating WoodShelfLedge.
+    const bayBlock = css.match(/\.books-shelf-bay\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(bayBlock).not.toContain("linear-gradient");
   });
 });
