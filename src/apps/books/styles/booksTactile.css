@@ -324,6 +324,8 @@
 .books-volume {
   --books-rim: clamp(3px, 0.65vh, 6px);
   --books-top-rim: var(--books-rim);
+  --books-titlebar-inset: 0px;
+  --books-single-corner-radius: 1.5px;
   --books-offset: clamp(1.6px, 0.28vw, 3.6px);
   --books-stack-width: calc(3 * var(--books-offset));
   --books-rail: calc(var(--books-rim) + var(--books-stack-width));
@@ -334,10 +336,28 @@
   isolation: isolate;
 }
 
+.books-reader-shell[data-macos-titlebar="true"] {
+  --books-titlebar-inset: 24px;
+}
+
 .books-reader-shell[data-macos-titlebar="true"] .books-volume {
   /* The 24px macOS titlebar already forms the upper binding margin, so keep
      only a subtle hairline rim above the paper well. */
   --books-top-rim: 2px;
+}
+
+:root[data-os-theme="macosx"] .books-volume {
+  --books-single-corner-radius: max(
+    1.5px,
+    calc(var(--os-metrics-radius, 0.45rem) - var(--books-rim))
+  );
+}
+
+:root[data-os-theme="macosx"][data-os-aqua-material="glass"] .books-volume {
+  --books-single-corner-radius: max(
+    1.5px,
+    calc(var(--os-glass-r-lg, 12px) - var(--books-rim))
+  );
 }
 
 .books-reader-shell[data-material="glass"],
@@ -349,7 +369,10 @@
   --books-hinge: 0px;
 }
 
-/* Outer leather / bookcloth binding frame around the page block. */
+/* Outer leather / bookcloth binding frame around the page block.
+   Keep the horizontal titlebar band smooth (no vertical center spine crease
+   behind the book title); the double-page center spine crease lives on
+   `::after` strictly below `--books-titlebar-inset`. */
 .books-binding-frame {
   position: absolute;
   inset: 0;
@@ -361,11 +384,6 @@
     var(--books-binding-edge, rgba(42, 16, 5, 0.36)),
     var(--books-binding-mid, rgba(197, 131, 69, 0.22)) 4%,
     transparent 34%,
-    var(--books-binding-mid, rgba(197, 131, 69, 0.26)) 48%,
-    var(--books-binding-spine-lo, rgba(41, 17, 5, 0.58)) 49.7%,
-    var(--books-binding-spine-hi, rgba(228, 167, 107, 0.34)) 50%,
-    var(--books-binding-spine-lo, rgba(41, 17, 5, 0.58)) 50.3%,
-    var(--books-binding-mid, rgba(197, 131, 69, 0.26)) 52%,
     transparent 66%,
     var(--books-binding-mid, rgba(197, 131, 69, 0.22)) 96%,
     var(--books-binding-edge, rgba(42, 16, 5, 0.36))
@@ -381,6 +399,26 @@
   background-size: 160px 160px;
   opacity: var(--books-leather-opacity, 0.24);
   mix-blend-mode: soft-light;
+}
+
+/* Center spine crease for two-page spreads, confined strictly to the book
+   pages region below the titlebar strip. */
+.books-reader-shell[data-spread="2"] .books-binding-frame::after,
+.books-volume[data-spread="2"] .books-binding-frame::after {
+  content: "";
+  position: absolute;
+  inset: var(--books-titlebar-inset, 0px) 0 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    transparent 44%,
+    var(--books-binding-mid, rgba(197, 131, 69, 0.26)) 48%,
+    var(--books-binding-spine-lo, rgba(41, 17, 5, 0.58)) 49.7%,
+    var(--books-binding-spine-hi, rgba(228, 167, 107, 0.34)) 50%,
+    var(--books-binding-spine-lo, rgba(41, 17, 5, 0.58)) 50.3%,
+    var(--books-binding-mid, rgba(197, 131, 69, 0.26)) 52%,
+    transparent 56%
+  );
 }
 
 .books-reader-shell[data-spread="1"] .books-binding-frame,
@@ -407,12 +445,16 @@
     inset 0 0 0 0.5px rgba(82, 72, 55, 0.22);
 }
 
-.books-volume[data-spread="1"] .books-paper-well {
+.books-volume[data-spread="1"]:not([data-material="glass"]) .books-paper-well {
   inset: var(--books-top-rim) var(--books-rail) var(--books-rim) var(--books-hinge);
+  border-bottom-left-radius: var(--books-single-corner-radius, 1.5px);
 }
 
-.books-volume[data-spread="1"][data-rtl="true"] .books-paper-well {
+.books-volume[data-spread="1"][data-rtl="true"]:not([data-material="glass"])
+  .books-paper-well {
   inset: var(--books-top-rim) var(--books-hinge) var(--books-rim) var(--books-rail);
+  border-bottom-left-radius: 1.5px;
+  border-bottom-right-radius: var(--books-single-corner-radius, 1.5px);
 }
 
 .books-volume[data-material="glass"] .books-paper-well {
