@@ -1245,9 +1245,15 @@ export function useFileSystem(
         modifiedAt: now,
         // Include file size
         size: fileSize,
-        // Applet sharing metadata
-        shareId: fileData.shareId || existingItem?.shareId,
-        createdBy: fileData.createdBy || existingItem?.createdBy,
+        // Applet sharing metadata — explicit empty string clears inherited trust on overwrite
+        shareId:
+          fileData.shareId === ""
+            ? undefined
+            : fileData.shareId || existingItem?.shareId,
+        createdBy:
+          fileData.createdBy === ""
+            ? undefined
+            : fileData.createdBy || existingItem?.createdBy,
         // Now call getFileIcon with the complete metadata object
         icon:
           fileData.icon ||

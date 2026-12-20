@@ -99,6 +99,12 @@ type ElevenLabsSpeechOptions = {
   fetchImpl?: typeof fetch;
 };
 
+const ELEVENLABS_VOICE_ID_PATTERN = /^[A-Za-z0-9]{10,64}$/;
+
+export function isValidElevenLabsVoiceId(voiceId: string): boolean {
+  return ELEVENLABS_VOICE_ID_PATTERN.test(voiceId);
+}
+
 /**
  * Opens an ElevenLabs stream and returns the upstream body as it arrives, so
  * the caller can start playback before the whole clip is synthesized.
@@ -115,9 +121,14 @@ export async function streamElevenLabsSpeech({
   if (!apiKey) {
     throw new Error("ElevenLabs API key not configured");
   }
+  if (!isValidElevenLabsVoiceId(voiceId)) {
+    throw new Error("Invalid ElevenLabs voice_id");
+  }
 
   // ElevenLabs reads output_format from the query string.
-  const url = new URL(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream`);
+  const url = new URL(
+    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream`
+  );
   url.searchParams.set("output_format", outputFormat);
   const response = await fetchImpl(url.toString(), {
     method: "POST",
@@ -153,9 +164,12 @@ export async function generateElevenLabsSpeech({
   if (!apiKey) {
     throw new Error("ElevenLabs API key not configured");
   }
+  if (!isValidElevenLabsVoiceId(voiceId)) {
+    throw new Error("Invalid ElevenLabs voice_id");
+  }
 
   const response = await fetchImpl(
-    `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream`,
     {
       method: "POST",
       headers: {

@@ -702,7 +702,7 @@ export function useFinderLogic({
             type: "html",
             icon: importedData.icon,
             shareId: importedData.shareId,
-            createdBy: importedData.createdBy,
+            createdBy: "",
           });
 
           // Update additional metadata if present
@@ -856,7 +856,7 @@ export function useFinderLogic({
             type: "html",
             icon: importedData.icon,
             shareId: importedData.shareId,
-            createdBy: importedData.createdBy,
+            createdBy: "",
           });
 
           // Update additional metadata if present

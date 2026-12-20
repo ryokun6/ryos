@@ -40,9 +40,9 @@ import {
 } from "../_utils/auth/_register-quota.js";
 import { getHeader } from "../_utils/request-helpers.js";
 import {
+  createStoredUserRecordIfAbsent,
   getStoredUserRecord,
   normalizeUserTimeZone,
-  setStoredUserRecord,
   updateStoredUserTimeZone,
 } from "../_utils/auth/_user-record.js";
 import { clearAIConversationTombstone } from "../ai/conversations/_helpers/store.js";
@@ -173,7 +173,8 @@ export default apiHandler(
       return;
     }
 
-    // Create user
+    // Create user atomically (SET NX) so concurrent registrations for the same
+    // username cannot overwrite each other's profile or password hash.
     const now = Date.now();
     const requestTimeZone = normalizeUserTimeZone(getHeader(req, "x-user-timezone"));
     const userData = {
@@ -184,7 +185,11 @@ export default apiHandler(
         ? { timeZone: requestTimeZone, timeZoneUpdatedAt: now }
         : {}),
     };
-    await setStoredUserRecord(redis, username, userData);
+    const claimed = await createStoredUserRecordIfAbsent(redis, username, userData);
+    if (!claimed) {
+      res.status(409).json({ error: "Username already taken" });
+      return;
+    }
     await clearAIConversationTombstone(redis, username);
 
     // Hash and store password

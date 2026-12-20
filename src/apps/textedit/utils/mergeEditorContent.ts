@@ -149,9 +149,15 @@ function buildDocNode(
   const { schema } = editor.state;
   try {
     if (typeof content === "string") {
-      const template = document.createElement("div");
+      // Parse in an inert document so inline handlers (e.g. <img onerror>) and
+      // resource fetches cannot execute before ProseMirror applies its schema.
+      if (typeof DOMParser !== "undefined") {
+        const parsed = new DOMParser().parseFromString(content, "text/html");
+        return ProseMirrorDOMParser.fromSchema(schema).parse(parsed.body);
+      }
+      const template = document.createElement("template");
       template.innerHTML = content;
-      return ProseMirrorDOMParser.fromSchema(schema).parse(template);
+      return ProseMirrorDOMParser.fromSchema(schema).parse(template.content);
     }
     return schema.nodeFromJSON(content);
   } catch (error) {

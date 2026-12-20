@@ -24,14 +24,15 @@ import {
   REGISTER_LIMIT_MESSAGE,
 } from "../../_utils/auth/_register-quota.js";
 import {
+  createStoredUserRecordIfAbsent,
   getStoredUserRecord,
   getUsernameByEmail,
   normalizeUserTimeZone,
-  setStoredUserRecord,
   setUserEmailIndex,
 } from "../../_utils/auth/_user-record.js";
 import { clearAIConversationTombstone } from "../../ai/conversations/_helpers/store.js";
 import {
+  consumePendingGoogleSignup,
   deletePendingGoogleSignup,
   getGoogleUsernameBySub,
   getLinkedGoogleAccountByUsername,
@@ -40,6 +41,7 @@ import {
   saveLinkedGoogleAccount,
   toPublicGoogleAccount,
 } from "../../_utils/google-oauth.js";
+import { redisKeys } from "../../../src/shared/redisKeys.js";
 import type { GoogleCompleteSignupRequest } from "../../../src/shared/contracts/google.js";
 
 export default apiHandler<GoogleCompleteSignupRequest>(
@@ -168,8 +170,6 @@ export default apiHandler<GoogleCompleteSignupRequest>(
       return;
     }
 
-    await deletePendingGoogleSignup(redis, pendingToken);
-
     const now = Date.now();
     const requestTimeZone = normalizeUserTimeZone(
       getHeader(req, "x-user-timezone")
@@ -181,21 +181,48 @@ export default apiHandler<GoogleCompleteSignupRequest>(
       canClaimVerifiedEmail = !emailOwner;
     }
 
-    await setStoredUserRecord(redis, username, {
+    // Atomically claim the username first (SET NX) so a race with another
+    // signup does not consume pendingToken or overwrite an existing account.
+    const claimedUsername = await createStoredUserRecordIfAbsent(
+      redis,
       username,
-      createdAt: now,
-      lastActive: now,
-      ...(requestTimeZone
-        ? { timeZone: requestTimeZone, timeZoneUpdatedAt: now }
-        : {}),
-      ...(canClaimVerifiedEmail && pending.email
-        ? {
-            email: pending.email,
-            emailVerified: true,
-            emailUpdatedAt: now,
-          }
-        : {}),
-    });
+      {
+        username,
+        createdAt: now,
+        lastActive: now,
+        ...(requestTimeZone
+          ? { timeZone: requestTimeZone, timeZoneUpdatedAt: now }
+          : {}),
+        ...(canClaimVerifiedEmail && pending.email
+          ? {
+              email: pending.email,
+              emailVerified: true,
+              emailUpdatedAt: now,
+            }
+          : {}),
+      }
+    );
+    if (!claimedUsername) {
+      logger.response(409, Date.now() - startTime);
+      res.status(409).json({ error: "Username already taken" });
+      return;
+    }
+
+    // Atomically consume the pending signup token so concurrent requests cannot
+    // spawn multiple ryOS accounts from one Google OAuth flow.
+    const consumedPending = await consumePendingGoogleSignup(
+      redis,
+      pendingToken
+    );
+    if (!consumedPending) {
+      // Roll back the just-created unclaimed profile record.
+      await redis.del(redisKeys.auth.userProfile(username));
+      logger.response(409, Date.now() - startTime);
+      res.status(409).json({
+        error: "Google sign-up session was already used. Please sign in with Google again.",
+      });
+      return;
+    }
 
     if (canClaimVerifiedEmail && pending.email) {
       await setUserEmailIndex(redis, pending.email, username);

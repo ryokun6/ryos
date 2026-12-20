@@ -1252,15 +1252,16 @@ export default apiHandler(
       );
       let upstreamRes = fetchResult.response;
       let finalUrl = fetchResult.finalUrl;
-      const setCookies = fetchResult.setCookies;
       proxyDebug.upstreamStatus = upstreamRes.status;
 
       clearTimeout(timeout); // Clear timeout on successful fetch
 
-      // Persist any cookies the upstream set (login flows set them on the
-      // intermediate redirects, which safeFetchWithRedirects also collects).
-      if (ieSessionId && setCookies.length) {
-        await saveIeCookies(redis, ieSessionId, finalUrl || targetUrl, setCookies);
+      // Persist cookies strictly against the hop origin that emitted them so
+      // an intermediate redirect cannot poison the destination host's jar.
+      if (ieSessionId && fetchResult.setCookiesByHop.length) {
+        for (const hop of fetchResult.setCookiesByHop) {
+          await saveIeCookies(redis, ieSessionId, hop.url, hop.setCookies);
+        }
       }
 
       // Headless fallback: when the upstream blocked the proxy (or the caller

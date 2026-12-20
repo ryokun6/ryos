@@ -150,8 +150,8 @@ export default apiHandler(
     if (
       (stateRecord.mode === "link" || stateRecord.mode === "scopes") &&
       (!stateRecord.username ||
-        (user?.username &&
-          user.username.toLowerCase() !== stateRecord.username))
+        !user?.username ||
+        user.username.toLowerCase() !== stateRecord.username)
     ) {
       reply(403, {
         type: "ryos:google-oauth-result",

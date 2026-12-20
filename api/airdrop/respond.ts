@@ -2,6 +2,7 @@ import { apiHandler } from "../_utils/api-handler.js";
 import { createRedis } from "../_utils/redis.js";
 import { triggerRealtimeEvent } from "../_utils/realtime.js";
 import { redisKeys } from "../../src/shared/redisKeys.js";
+import { getAirDropChannelName } from "../../src/shared/constants/realtime.js";
 
 interface RespondBody {
   transferId: string;
@@ -54,7 +55,7 @@ export default apiHandler<RespondBody>(
       await redis.del(transferKey);
 
       await triggerRealtimeEvent(
-        `airdrop-${transfer.sender}`,
+        getAirDropChannelName(transfer.sender),
         "airdrop-accepted",
         {
           transferId,
@@ -74,7 +75,7 @@ export default apiHandler<RespondBody>(
       await redis.del(transferKey);
 
       await triggerRealtimeEvent(
-        `airdrop-${transfer.sender}`,
+        getAirDropChannelName(transfer.sender),
         "airdrop-declined",
         {
           transferId,

@@ -18,7 +18,10 @@ import type { SyncKvEntry } from "../../../src/shared/sync2/types.js";
  */
 
 import type { Redis } from "../../_utils/redis.js";
-import { deleteStoredObject } from "../../_utils/storage.js";
+import {
+  deleteStoredObject,
+  isSyncObjectUrlWithinPrefix,
+} from "../../_utils/storage.js";
 import { getSyncBlobRef } from "../../../src/shared/sync2/types.js";
 import {
   parseRedisJson,
@@ -203,15 +206,19 @@ interface DeleteBudget {
 
 /**
  * Registry URLs are copied from client-written documents, so a row only
- * authorizes deleting an object under that user's own sync prefix. Non-S3
- * legacy URLs pass: deleting them is a no-op.
+ * authorizes deleting an object under that user's own sync prefix in the
+ * configured S3 bucket (with no path-traversal segments). Non-S3 legacy URLs
+ * pass: deleting them is a no-op.
  */
-function isOwnSyncStorageUrl(url: string, username: string): boolean {
+function isOwnSyncStorageUrl(
+  url: string,
+  username: string,
+  requireConfiguredBucket: boolean
+): boolean {
   if (!url.startsWith("s3://")) return true;
-  const withoutScheme = url.slice("s3://".length);
-  const slash = withoutScheme.indexOf("/");
-  if (slash <= 0) return false;
-  return withoutScheme.slice(slash + 1).startsWith(`sync/${username}/`);
+  return isSyncObjectUrlWithinPrefix(url, `sync/${username}/`, {
+    requireConfiguredBucket,
+  });
 }
 
 async function sweepBlobRegistry(
@@ -262,7 +269,13 @@ async function sweepBlobRegistry(
         [sync2SeqKey(username), registryKey],
         [referenced.seq, digest, typeof value === "string" ? value : JSON.stringify(value), options.now]);
       if (claimed !== 1) continue;
-      if (!isOwnSyncStorageUrl(entry.url, username)) {
+      if (
+        !isOwnSyncStorageUrl(
+          entry.url,
+          username,
+          options.deleteObject === deleteStoredObject
+        )
+      ) {
         console.warn(
           `[sync2:maint] Dropping blob row ${digest} for ${username}: URL is outside the user's sync prefix`
         );
