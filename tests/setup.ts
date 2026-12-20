@@ -1,4 +1,10 @@
 import "fake-indexeddb/auto";
+// Preload dompurify before any test registers happy-dom. DOMPurify binds to
+// `globalThis.window` once on first import, and under happy-dom 21 its
+// DOMParser/NodeIterator drops the first element of HTML fragments (`<h1>`,
+// `<ul>`, `<p>`). Importing it here keeps the module-level singleton unbound
+// so test order cannot poison `markdownToSafeHtml` across suites.
+import "dompurify";
 import { afterEach, beforeEach } from "bun:test";
 import {
   flushDebouncedPersistWrites,

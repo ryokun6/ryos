@@ -1,11 +1,7 @@
+import "../../helpers/local-storage-stub";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-
-const registeredHere = !GlobalRegistrator.isRegistered;
-if (registeredHere) GlobalRegistrator.register();
-
-const { useIpodStore } = await import("../../../src/stores/useIpodStore");
-const { handleVfsList } = await import("../../../src/apps/chats/tools/vfsHandlers");
+import { useIpodStore } from "../../../src/stores/useIpodStore";
+import { handleVfsList } from "../../../src/apps/chats/tools/vfsHandlers";
 
 type IpodTracks = ReturnType<typeof useIpodStore.getState>["tracks"];
 type ToolOutput = { output?: string; state?: string; errorText?: string };
@@ -51,7 +47,6 @@ afterAll(() => {
     tracks: originalState.tracks,
     librarySource: originalState.librarySource,
   });
-  if (registeredHere) GlobalRegistrator.unregister();
 });
 
 describe("list /Music paging", () => {
