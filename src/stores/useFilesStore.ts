@@ -121,14 +121,20 @@ let cachedAppletsData: { applets: FileSystemItemData[] } | null = null;
 let fileSystemDataPromise: Promise<FileSystemData> | null = null;
 let appletsDataPromise: Promise<{ applets: FileSystemItemData[] }> | null = null;
 let defaultLibraryLoadGeneration = 0;
+let defaultLibraryAbortController = new AbortController();
 
 /**
- * Drop cached default-library JSON. A shared-process test whose fetch stub
- * returns `{ directories, files }` would otherwise be reused by later suites.
- * In-flight loads from the previous generation cannot write the cache.
+ * Drop cached default-library JSON and abort any in-flight fetches. A
+ * shared-process test whose fetch stub returns `{ directories, files }` (or a
+ * timer-killed retry from happy-dom teardown) would otherwise leak into later
+ * suites. In-flight loads from the previous generation cannot write the cache
+ * or mutate store state.
  */
 export function resetDefaultLibraryCacheForTests(): void {
   defaultLibraryLoadGeneration += 1;
+  const previousController = defaultLibraryAbortController;
+  defaultLibraryAbortController = new AbortController();
+  previousController.abort();
   cachedFileSystemData = null;
   cachedAppletsData = null;
   fileSystemDataPromise = null;
@@ -195,11 +201,13 @@ async function loadDefaultFiles(): Promise<FileSystemData> {
   
   // Start new fetch
   const generation = defaultLibraryLoadGeneration;
+  const { signal } = defaultLibraryAbortController;
   // `const` is illegal: the callback reads `load` while the binding initializes.
   let load!: Promise<FileSystemData>;
   load = (async () => { // eslint-disable-line prefer-const
     try {
       const res = await abortableFetch("/data/filesystem.json", {
+        signal,
         timeout: 15000,
         retry: { maxAttempts: 2, initialDelayMs: 500 },
       });
@@ -211,7 +219,9 @@ async function loadDefaultFiles(): Promise<FileSystemData> {
       cachedFileSystemData = data;
       return cachedFileSystemData;
     } catch (err) {
-      console.error("Failed to load filesystem.json", err);
+      if (!signal.aborted && generation === defaultLibraryLoadGeneration) {
+        console.error("Failed to load filesystem.json", err);
+      }
       return { directories: [], files: [] };
     } finally {
       if (generation === defaultLibraryLoadGeneration && fileSystemDataPromise === load) {
@@ -240,11 +250,13 @@ async function loadDefaultApplets(): Promise<{
   
   // Start new fetch
   const generation = defaultLibraryLoadGeneration;
+  const { signal } = defaultLibraryAbortController;
   // `const` is illegal: the callback reads `load` while the binding initializes.
   let load!: Promise<{ applets: FileSystemItemData[] }>;
   load = (async () => { // eslint-disable-line prefer-const
     try {
       const res = await abortableFetch("/data/applets.json", {
+        signal,
         timeout: 15000,
         retry: { maxAttempts: 2, initialDelayMs: 500 },
       });
@@ -254,7 +266,9 @@ async function loadDefaultApplets(): Promise<{
       cachedAppletsData = applets;
       return cachedAppletsData;
     } catch (err) {
-      console.error("Failed to load applets.json", err);
+      if (!signal.aborted && generation === defaultLibraryLoadGeneration) {
+        console.error("Failed to load applets.json", err);
+      }
       return { applets: [] };
     } finally {
       if (generation === defaultLibraryLoadGeneration && appletsDataPromise === load) {
@@ -1514,9 +1528,12 @@ export const useFilesStore = create<FilesStoreState>()(
         const current = get();
         // Only initialize if the library is in uninitialized state
         if (current.libraryState === "uninitialized") {
+          const generation = defaultLibraryLoadGeneration;
           const data = await loadDefaultFiles();
+          if (generation !== defaultLibraryLoadGeneration) return;
           const normalizedData = withRequiredRootDirectories(data);
           const appletsData = await loadDefaultApplets();
+          if (generation !== defaultLibraryLoadGeneration) return;
           const newItems: Record<string, FileSystemItem> = {};
           const now = Date.now();
 
@@ -1570,7 +1587,9 @@ export const useFilesStore = create<FilesStoreState>()(
 
       syncRootDirectoriesFromDefaults: async () => {
         try {
+          const generation = defaultLibraryLoadGeneration;
           const data = withRequiredRootDirectories(await loadDefaultFiles());
+          if (generation !== defaultLibraryLoadGeneration) return;
           const now = Date.now();
           set((state) => {
             const newItems = { ...state.items };
@@ -2113,14 +2132,18 @@ export const useFilesStore = create<FilesStoreState>()(
             // For existing users: sync root directories and ensure desktop shortcuts
             // This handles cases where new apps are added in updates
             // Also register default files for lazy loading (uses cached JSON)
+            const generation = defaultLibraryLoadGeneration;
             trackRehydrationTask(Promise.all([
               loadDefaultFiles().then((data) => {
+                if (generation !== defaultLibraryLoadGeneration) return;
                 registerFilesForLazyLoad(data.files, state.items);
               }),
               loadDefaultApplets().then((data) => {
+                if (generation !== defaultLibraryLoadGeneration) return;
                 registerFilesForLazyLoad(data.applets, state.items);
               }),
               state.syncRootDirectoriesFromDefaults().then(() => {
+                if (generation !== defaultLibraryLoadGeneration) return;
                 if (state.ensureDefaultDesktopShortcuts) {
                   return state.ensureDefaultDesktopShortcuts();
                 }

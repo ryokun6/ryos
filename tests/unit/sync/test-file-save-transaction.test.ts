@@ -3,7 +3,12 @@ import { beforeAll, beforeEach, afterEach, describe, expect, test, spyOn } from 
 import { resetFakeIndexedDB } from "../../helpers/reset-fake-indexeddb";
 import { resetPersistWritesForTests, settleAllPersistWrites } from "../../../src/utils/persistWriteQueue";
 import { dbOperations, ensureIndexedDBInitialized, STORES } from "../../../src/utils/indexedDB";
-import { settleFilesRehydrationTasks, useFilesStore, type FileSystemItem } from "../../../src/stores/useFilesStore";
+import {
+  resetDefaultLibraryCacheForTests,
+  settleFilesRehydrationTasks,
+  useFilesStore,
+  type FileSystemItem,
+} from "../../../src/stores/useFilesStore";
 import { useChatsStore } from "../../../src/stores/useChatsStore";
 import { readFileMutations, readFileMutationContent, withRemoteFileChanges } from "../../../src/sync/fileMutationJournal";
 import { saveVfsFile } from "../../../src/services/vfs/FileSaveTransaction";
@@ -13,7 +18,7 @@ import type { SyncOp } from "../../../src/shared/sync2/types";
 import { sha256Json } from "../../../src/sync/blobs";
 import { SYNC_CODECS } from "../../../src/sync/codecs";
 
-const originalFetch = globalThis.fetch;
+let savedFetch: typeof fetch = globalThis.fetch;
 const originalFiles = useFilesStore.getState();
 const originalChats = useChatsStore.getState();
 const originalCloud = useCloudSyncStore.getState();
@@ -25,12 +30,24 @@ async function replay(engine: CloudSyncEngine) {
 }
 beforeAll(async () => {
   // A late hydration would overwrite test items locally and journal them as deletions.
-  resetFakeIndexedDB();
-  await useFilesStore.persist.rehydrate();
-  await settleFilesRehydrationTasks();
-  await settleAllPersistWrites();
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith("/data/")) return new Response(null, { status: 404 });
+    return previousFetch(input, init);
+  }) as typeof fetch;
+  try {
+    resetDefaultLibraryCacheForTests();
+    resetFakeIndexedDB();
+    await useFilesStore.persist.rehydrate();
+    await settleFilesRehydrationTasks();
+    await settleAllPersistWrites();
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
 beforeEach(async () => {
+  savedFetch = globalThis.fetch;
   resetPersistWritesForTests();
   resetFakeIndexedDB();
   globalThis.fetch = (async () => response({ authenticated: true, username: account, directories: [], files: [] })) as typeof fetch;
@@ -45,7 +62,7 @@ afterEach(() => {
   useChatsStore.setState(originalChats);
   useCloudSyncStore.setState(originalCloud);
   resetPersistWritesForTests();
-  globalThis.fetch = originalFetch;
+  globalThis.fetch = savedFetch;
 });
 
 describe("atomic VFS save", () => {

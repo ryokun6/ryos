@@ -1,5 +1,9 @@
 import "fake-indexeddb/auto";
 import { resetFakeIndexedDB } from "../../helpers/reset-fake-indexeddb";
+import {
+  installHappyDom,
+  uninstallHappyDom,
+} from "../../helpers/register-happy-dom";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { installTestLocalStorage } from "../../setup";
 import {
@@ -16,27 +20,29 @@ const resetDb = () =>
   });
 
 /**
- * `onRehydrateStorage` fetches the default library without awaiting it. A
- * relative URL throws under happy-dom's `about:blank`, and `abortableFetch`
- * retries that ~500ms later — inside whichever suite runs next, where the
- * retry hits that suite's fetch mock (extra requests, a cached bogus
- * filesystem.json). HTTP errors are not retried, so fail it immediately.
+ * `onRehydrateStorage` fetches the default library without awaiting it.
+ * Fail `/data/*` fetches with HTTP 404 here so rehydration finishes
+ * immediately without hitting the network or retrying into another suite.
  */
-const originalFetch = globalThis.fetch;
+let savedFetch: typeof fetch = globalThis.fetch;
 
 afterEach(async () => {
-  const { settleFilesRehydrationTasks } = await import(
-    "../../../src/stores/useFilesStore"
-  );
-  await settleFilesRehydrationTasks();
-  globalThis.fetch = originalFetch;
+  try {
+    const { resetDefaultLibraryCacheForTests, settleFilesRehydrationTasks } =
+      await import("../../../src/stores/useFilesStore");
+    resetDefaultLibraryCacheForTests();
+    await settleFilesRehydrationTasks();
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
 });
 
 beforeEach(async () => {
+  savedFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.startsWith("/data/")) return new Response(null, { status: 404 });
-    return originalFetch(input, init);
+    return savedFetch(input, init);
   }) as typeof fetch;
   // A disposed DOM fixture can strand another suite's IDB promises forever.
   // Reset the adapters before installing an independent factory for this test.
@@ -44,13 +50,17 @@ beforeEach(async () => {
   resetFakeIndexedDB();
   // Earlier suites in the same process may have seeded the default library
   // into this store instance and may still have a debounced write in flight.
-  // Settle those writes first: an in-flight transaction blocks deleteDatabase
-  // (resetDb resolves on `blocked`, silently keeping the stale rows).
-  const { useFilesStore, settleFilesRehydrationTasks } = await import(
-    "../../../src/stores/useFilesStore"
-  );
+  // Abort any stale default-library fetches and settle writes first: an
+  // in-flight transaction blocks deleteDatabase (resetDb resolves on `blocked`,
+  // silently keeping the stale rows).
+  const {
+    useFilesStore,
+    resetDefaultLibraryCacheForTests,
+    settleFilesRehydrationTasks,
+  } = await import("../../../src/stores/useFilesStore");
   // The store's first import auto-hydrates and may still be initializing the
   // default library, which would replace the items this test rehydrates.
+  resetDefaultLibraryCacheForTests();
   await settleFilesRehydrationTasks();
   useFilesStore.setState({ items: {}, libraryState: "uninitialized" });
   await settleAllPersistWrites();
@@ -157,5 +167,59 @@ describe("Files metadata normalized persistence", () => {
     } finally {
       verifyDb.close();
     }
+  });
+
+  test("settleFilesRehydrationTasks does not hang after happy-dom unregisters mid-rehydration", async () => {
+    const {
+      useFilesStore,
+      resetDefaultLibraryCacheForTests,
+      settleFilesRehydrationTasks,
+    } = await import("../../../src/stores/useFilesStore");
+
+    const installedHappyDom = installHappyDom();
+    try {
+      // Simulate a happy-dom suite whose GlobalRegistrator owns fetch/setTimeout
+      // on about:blank while useFilesStore rehydrates and kicks off default
+      // library loading.
+      useFilesStore.setState({ items: {}, libraryState: "uninitialized" });
+      await useFilesStore.persist.rehydrate();
+    } finally {
+      await uninstallHappyDom(installedHappyDom);
+      installTestLocalStorage();
+    }
+
+    const outcome = await Promise.race([
+      settleFilesRehydrationTasks().then(() => "settled"),
+      new Promise<string>((resolve) =>
+        setTimeout(() => resolve("timed-out"), 2000)
+      ),
+    ]);
+    expect(outcome).toBe("settled");
+
+    // Even if a transient fetch error enters a retry backoff on happy-dom's
+    // timer and happy-dom unregisters before the timer fires, resetting the
+    // default library cache aborts the backoff and unblocks settlement.
+    const installedForRetry = installHappyDom();
+    try {
+      globalThis.fetch = (async () => {
+        throw new Error("transient network failure");
+      }) as typeof fetch;
+      useFilesStore.setState({ items: {}, libraryState: "uninitialized" });
+      await useFilesStore.persist.rehydrate();
+      // Let attempt 1 reject and enter waitForRetryDelay on happy-dom's timer.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      await uninstallHappyDom(installedForRetry);
+      installTestLocalStorage();
+    }
+
+    resetDefaultLibraryCacheForTests();
+    const retryOutcome = await Promise.race([
+      settleFilesRehydrationTasks().then(() => "settled"),
+      new Promise<string>((resolve) =>
+        setTimeout(() => resolve("timed-out"), 2000)
+      ),
+    ]);
+    expect(retryOutcome).toBe("settled");
   });
 });
