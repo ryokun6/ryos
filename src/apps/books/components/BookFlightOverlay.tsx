@@ -241,6 +241,7 @@ export function BookFlightOverlay({
     const safety = window.setTimeout(done, duration + 250);
 
     return () => {
+      finished = true;
       window.clearTimeout(safety);
       for (const anim of animations) {
         try {

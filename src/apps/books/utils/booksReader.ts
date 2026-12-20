@@ -458,6 +458,8 @@ export function isLikelyEpubBuffer(buffer: ArrayBuffer): boolean {
   );
 }
 
+export const EPUB_FONTS_SETTLE_TIMEOUT_MS = 2500;
+
 interface EpubLayoutRendition {
   spread: (spread: "none" | "auto" | "always", min?: number) => void;
   display(target?: string): Promise<unknown> | unknown;
@@ -467,6 +469,85 @@ interface EpubLayoutRendition {
    * vertical writing mode, which wires its page axis only during construction.
    */
   clear?: () => void;
+  resize?: (width: number, height: number, epubcfi?: string) => void;
+  location?: {
+    start?: { cfi?: string };
+  };
+  views?: () => { length: number } | unknown[];
+  manager?: {
+    _stageSize?: { width?: number; height?: number };
+  };
+}
+
+export interface EpubReadyBookLike {
+  ready: Promise<unknown>;
+  on?: (eventName: string, handler: (...args: unknown[]) => void) => void;
+  off?: (eventName: string, handler: (...args: unknown[]) => void) => void;
+}
+
+/**
+ * Await `book.ready` with a hard timeout and immediate rejection on `openFailed`
+ * so a malformed archive (e.g. broken NCX/navigation) can never strand the
+ * reader on its loading overlay forever.
+ */
+export async function awaitEpubBookReady(
+  book: EpubReadyBookLike,
+  timeoutMs: number
+): Promise<void> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let onOpenFailed: ((error?: unknown) => void) | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timeoutId = globalThis.setTimeout(() => {
+        reject(new Error(`EPUB book.ready timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      onOpenFailed = (error?: unknown) => {
+        reject(
+          error instanceof Error
+            ? error
+            : new Error(String(error ?? "EPUB open failed"))
+        );
+      };
+      book.on?.("openFailed", onOpenFailed);
+      Promise.resolve(book.ready).then(
+        () => resolve(),
+        (err) => reject(err)
+      );
+    });
+  } finally {
+    if (timeoutId !== undefined) {
+      globalThis.clearTimeout(timeoutId);
+    }
+    if (onOpenFailed) {
+      book.off?.("openFailed", onOpenFailed);
+    }
+  }
+}
+
+export async function awaitPromiseWithTimeout(
+  promise: Promise<unknown>,
+  timeoutMs?: number
+): Promise<"settled" | "timeout"> {
+  if (timeoutMs === undefined) {
+    await Promise.resolve(promise).catch(() => undefined);
+    return "settled";
+  }
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timeoutId = globalThis.setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+  try {
+    return await Promise.race([
+      Promise.resolve(promise)
+        .catch(() => undefined)
+        .then(() => "settled" as const),
+      timeout,
+    ]);
+  } finally {
+    if (timeoutId !== undefined) {
+      globalThis.clearTimeout(timeoutId);
+    }
+  }
 }
 
 interface EpubSpineSectionLike {
@@ -526,7 +607,7 @@ async function displayEpubTargetWithTimeout<T extends EpubLayoutRendition>(
 }
 
 function callEpubDisplay(
-  rendition: EpubLayoutRendition,
+  rendition: Pick<EpubLayoutRendition, "display">,
   target?: string | number
 ): Promise<unknown> | unknown {
   return typeof target === "number"
@@ -609,6 +690,8 @@ interface ReflowEpubAfterFontsSettleOptions {
   spread: "none" | "auto" | "always";
   minSpreadWidth: number;
   target?: string | number;
+  fallbackTarget?: string | number;
+  fontsTimeoutMs?: number;
   displayTimeoutMs?: number;
   isActive: () => boolean;
   /**
@@ -619,6 +702,13 @@ interface ReflowEpubAfterFontsSettleOptions {
    * the size change forces that clear+rebuild path.
    */
   rebuildViews?: boolean;
+  /**
+   * Latest render-host dimensions measured right before the settled reflow.
+   * When the host resized during initial open (e.g. `data-spread` flipping
+   * `2 -> 1` after a vertical book's language resolves), syncing the rendition
+   * stage size here avoids destroying an in-flight iframe via ResizeObserver.
+   */
+  getLatestHostSize?: () => { width: number; height: number } | null;
 }
 
 /**
@@ -632,18 +722,46 @@ export async function reflowEpubAfterFontsSettle({
   spread,
   minSpreadWidth,
   target,
+  fallbackTarget,
+  fontsTimeoutMs = EPUB_FONTS_SETTLE_TIMEOUT_MS,
   displayTimeoutMs,
   isActive,
   rebuildViews = false,
+  getLatestHostSize,
 }: ReflowEpubAfterFontsSettleOptions): Promise<boolean> {
   if (!fontsReady) return false;
-  await fontsReady;
+  // Bound font settling so a detached iframe (whose `document.fonts.ready`
+  // never resolves in Blink/WebKit) or stalled external `@import` font CSS
+  // can never pin the reader on its loading overlay indefinitely.
+  await awaitPromiseWithTimeout(fontsReady, fontsTimeoutMs);
   if (!isActive()) return false;
 
   // Vertical pagination disables facing-page spreads; force that before a
   // rebuild so updateLayout does not size half-width columns.
   rendition.spread(rebuildViews ? "none" : spread, minSpreadWidth);
   if (!isActive()) return false;
+
+  const latestSize = getLatestHostSize?.();
+  if (
+    latestSize &&
+    Number.isFinite(latestSize.width) &&
+    Number.isFinite(latestSize.height) &&
+    typeof rendition.resize === "function"
+  ) {
+    const roundedWidth = Math.round(latestSize.width);
+    const roundedHeight = Math.round(latestSize.height);
+    const stage = rendition.manager?._stageSize;
+    const sizeChanged =
+      !stage ||
+      typeof stage.width !== "number" ||
+      typeof stage.height !== "number" ||
+      Math.abs(stage.width - roundedWidth) >= 1 ||
+      Math.abs(stage.height - roundedHeight) >= 1;
+    if (roundedWidth >= 2 && roundedHeight >= 2 && sizeChanged) {
+      rendition.resize(roundedWidth, roundedHeight);
+      if (!isActive()) return false; // pragma: allowlist secret
+    }
+  }
 
   if (rebuildViews) {
     // `resize(w, h)` early-returns when the stage size is unchanged, so it
@@ -653,17 +771,99 @@ export async function reflowEpubAfterFontsSettle({
     if (!isActive()) return false;
   }
 
-  if (displayTimeoutMs !== undefined) {
-    const displayResult = await displayEpubTargetWithTimeout(
-      rendition,
-      target,
-      displayTimeoutMs
-    );
-    return displayResult === "displayed" && isActive();
+  const runDisplay = async (
+    displayTarget: string | number | undefined
+  ): Promise<boolean> => {
+    if (displayTimeoutMs !== undefined) {
+      try {
+        const displayResult = await displayEpubTargetWithTimeout(
+          rendition,
+          displayTarget,
+          displayTimeoutMs
+        );
+        return displayResult === "displayed" && isActive();
+      } catch {
+        return false; // pragma: allowlist secret
+      }
+    }
+    await callEpubDisplay(rendition, displayTarget);
+    return isActive();
+  };
+
+  const displayedPrimary = await runDisplay(target);
+  if (displayedPrimary) return true;
+  if (!isActive()) return false; // pragma: allowlist secret
+
+  if (fallbackTarget !== undefined && fallbackTarget !== target) {
+    return runDisplay(fallbackTarget);
+  }
+  return false; // pragma: allowlist secret
+}
+
+export interface ResizableEpubRendition {
+  resize: (width: number, height: number, epubcfi?: string) => void;
+  display(target?: string): Promise<unknown> | unknown;
+  display(target?: number): Promise<unknown> | unknown;
+  location?: {
+    start?: { cfi?: string };
+  };
+  views?: () => { length: number } | unknown[];
+  manager?: {
+    _stageSize?: { width?: number; height?: number };
+  };
+}
+
+/**
+ * Resize an epub.js rendition safely:
+ * - Rounds to integer CSS pixels and skips sub-1px jitter (e.g. `637` vs
+ *   `637.40625` from ResizeObserver `contentRect`) so epub.js does not clear
+ *   live views unnecessarily.
+ * - If epub.js cleared views while `location.start` was not yet populated
+ *   (`Rendition.onResized` skips `display()` in that state), explicitly
+ *   triggers `display(fallbackTarget)` so the reader never stalls blank with
+ *   no `relocated` event.
+ */
+export function resizeEpubRenditionSafely(
+  rendition: ResizableEpubRendition,
+  width: number,
+  height: number,
+  fallbackTarget?: string | number
+): boolean {
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return false; // pragma: allowlist secret
+  const roundedWidth = Math.round(width);
+  const roundedHeight = Math.round(height);
+  if (roundedWidth < 2 || roundedHeight < 2) return false; // pragma: allowlist secret
+
+  const stage = rendition.manager?._stageSize;
+  if (
+    stage &&
+    typeof stage.width === "number" &&
+    typeof stage.height === "number" &&
+    Math.abs(stage.width - roundedWidth) < 1 &&
+    Math.abs(stage.height - roundedHeight) < 1
+  ) {
+    return false; // pragma: allowlist secret
   }
 
-  await callEpubDisplay(rendition, target);
-  return isActive();
+  const locationCfi = rendition.location?.start?.cfi;
+  const targetCfi =
+    typeof fallbackTarget === "string" && fallbackTarget
+      ? fallbackTarget
+      : undefined;
+
+  rendition.resize(roundedWidth, roundedHeight, locationCfi ?? targetCfi);
+
+  if (!rendition.location?.start) {
+    const views = rendition.views?.();
+    const viewCount = typeof views?.length === "number" ? views.length : 0;
+    if (viewCount === 0) {
+      void Promise.resolve(callEpubDisplay(rendition, fallbackTarget)).catch(
+        () => undefined
+      );
+    }
+  }
+
+  return true;
 }
 
 export type EpubThemeRules = Record<string, Record<string, string>>;
@@ -969,6 +1169,25 @@ export function columnModeToSpread(
     default:
       return "auto";
   }
+}
+
+/**
+ * Resolve the epub.js spread setting for a given column mode and effective text
+ * layout. Vertical writing mode never uses facing-page spreads; passing
+ * `"auto"`/`"always"` causes epub.js to initialize half-width columns.
+ */
+export function resolveEpubRenditionSpread(
+  columnMode: BooksReaderSettings["columnMode"],
+  textLayout: BooksReaderSettings["textLayout"]
+): "none" | "auto" | "always" {
+  return textLayout === "vertical" ? "none" : columnModeToSpread(columnMode);
+}
+
+/** Whether a shelf open-origin rect has valid non-zero geometry for 3D flight. */
+export function hasValidBookOriginRect(
+  originRect?: { width: number; height: number } | null
+): boolean {
+  return Boolean(originRect && originRect.width > 0 && originRect.height > 0);
 }
 
 /**

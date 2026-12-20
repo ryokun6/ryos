@@ -57,17 +57,22 @@ import { useThemeFlags } from "@/hooks/useThemeFlags";
 import { useThemeStore } from "@/stores/useThemeStore";
 import {
   applyEpubTheme,
+  awaitEpubBookReady,
+  awaitPromiseWithTimeout,
   BOOKS_SPREAD_MIN_WIDTH,
   buildEpubTheme,
   buildFontFaceCss,
-  columnModeToSpread,
   createEpubThemeContentHook,
   displayEpubTargetWithFallback,
+  EPUB_FONTS_SETTLE_TIMEOUT_MS,
   getReadingOverlayBackground,
+  hasValidBookOriginRect,
   isLikelyEpubBuffer,
   reflowEpubAfterFontsSettle,
+  resizeEpubRenditionSafely,
   resolveEffectiveSpread,
   resolveEpubDisplayFallbackTarget,
+  resolveEpubRenditionSpread,
   resolveOsAccentBaseHex,
   resolveReadingPalette,
 } from "../utils/booksReader";
@@ -411,6 +416,7 @@ function BarIconSwap({
 export const ZOOM_DURATION = 0.45;
 export const ZOOM_EASE = [0.32, 0.72, 0, 1] as const;
 const REVEAL_DELAY_MS = 480;
+const BOOK_READY_TIMEOUT_MS = 15000;
 const INITIAL_DISPLAY_TIMEOUT_MS = 6500;
 const FALLBACK_DISPLAY_TIMEOUT_MS = 6500;
 const DEFAULT_BOOK_ASSET_BY_PATH: Record<string, string> = {
@@ -599,6 +605,8 @@ export const BooksReaderPane = forwardRef<
   const uiLanguageRef = useRef(uiLanguage);
   uiLanguageRef.current = uiLanguage;
   const [isReady, setIsReady] = useState(false);
+  const isReadyRef = useRef(false); // pragma: allowlist secret
+  const lastDisplayTargetRef = useRef<string | number | undefined>(undefined);
   const [coverVisible, setCoverVisible] = useState(true);
   // Set when the EPUB can't be opened (missing blob or display failure) so the
   // user sees a message instead of being stuck on the loading shim / cover.
@@ -846,9 +854,7 @@ export const BooksReaderPane = forwardRef<
       width: hostRect.width,
       height: hostRect.height,
     };
-    const hasOrigin = Boolean(
-      originRect && originRect.width > 0 && originRect.height > 0
-    );
+    const hasOrigin = hasValidBookOriginRect(originRect);
     const from: ZoomRect = hasOrigin && originRect
       ? {
           top: originRect.top - hostRect.top,
@@ -897,10 +903,13 @@ export const BooksReaderPane = forwardRef<
     let book: Book | null = null;
     let rendition: Rendition | null = null;
     let displayedContentFontsReady: Promise<unknown> | undefined;
+    let revealTimerId: number | null = null;
     // epub.js resolves display() before rendition content hooks run, so the
     // post-display font/axis reflow must wait for this signal from the hook.
     let resolveContentHooksReady: (() => void) | null = null;
     let contentHooksReady: Promise<void> = Promise.resolve();
+    isReadyRef.current = false; // pragma: allowlist secret
+    lastDisplayTargetRef.current = initialCfiRef.current?.trim() || undefined;
     setIsReady(false);
     setCoverVisible(true);
     setLoadError(null);
@@ -1072,7 +1081,11 @@ export const BooksReaderPane = forwardRef<
           return;
         }
         // Wait until the host has a measurable size so epub.js can lay out.
-        for (let i = 0; i < 40 && host.clientHeight < 2; i++) {
+        for (
+          let i = 0;
+          i < 40 && (host.clientWidth < 2 || host.clientHeight < 2);
+          i++
+        ) {
           await nextFrame();
           if (cancelled) return;
         }
@@ -1108,6 +1121,7 @@ export const BooksReaderPane = forwardRef<
 
         const bookEvents = book as unknown as {
           on?: (eventName: string, handler: (...args: unknown[]) => void) => void;
+          off?: (eventName: string, handler: (...args: unknown[]) => void) => void;
         };
         bookEvents.on?.("openFailed", (error) => {
           appendDebugEvent(
@@ -1126,7 +1140,17 @@ export const BooksReaderPane = forwardRef<
         });
 
         appendDebugEvent("epubjs:bookReady:start");
-        await watch("epubjs:bookReady", book.ready);
+        await watch(
+          "epubjs:bookReady",
+          awaitEpubBookReady(
+            {
+              ready: book.ready,
+              on: bookEvents.on?.bind(book),
+              off: bookEvents.off?.bind(book),
+            },
+            BOOK_READY_TIMEOUT_MS
+          )
+        );
         const readyBook = book as unknown as {
           container?: { packagePath?: string };
           package?: {
@@ -1205,6 +1229,29 @@ export const BooksReaderPane = forwardRef<
           return;
         }
 
+        // If resolved book metadata flipped effective layout/direction (e.g.
+        // `zh-TW` activating vertical text -> `data-spread="1"`), wait one
+        // frame so `.books-paper-well` commits its final CSS inset before
+        // `renderTo()` measures `host.clientWidth`.
+        const initialTextLayout = resolveEffectiveTextLayout(
+          textLayoutSettingRef.current,
+          null
+        );
+        const resolvedTextLayout = resolveEffectiveTextLayout(
+          textLayoutSettingRef.current,
+          nextBookLanguage
+        );
+        if (
+          resolvedTextLayout !== initialTextLayout ||
+          nextPublisherDirection !== "ltr"
+        ) {
+          await nextFrame();
+          if (cancelled) {
+            cleanupInstance();
+            return;
+          }
+        }
+
         const fontFaceCss = buildFontFaceCss(window.location.origin);
         const activeBook = book;
 
@@ -1219,10 +1266,14 @@ export const BooksReaderPane = forwardRef<
             textLayoutSettingRef.current,
             bookLanguageRef.current
           );
+          const initialSpread = resolveEpubRenditionSpread(
+            settingsRef.current.columnMode,
+            textLayout
+          );
           appendDebugEvent(`${renderStep}:start`, {
             width: host.clientWidth,
             height: host.clientHeight,
-            spread: columnModeToSpread(settings.columnMode),
+            spread: initialSpread,
             textLayout,
           });
           const pageDirection = resolveEpubPageDirection(
@@ -1233,7 +1284,7 @@ export const BooksReaderPane = forwardRef<
             width: host.clientWidth || "100%",
             height: host.clientHeight || "100%",
             flow: "paginated",
-            spread: columnModeToSpread(settings.columnMode),
+            spread: initialSpread,
             minSpreadWidth: BOOKS_SPREAD_MIN_WIDTH,
             manager: "default",
             defaultDirection: pageDirection,
@@ -1490,6 +1541,9 @@ export const BooksReaderPane = forwardRef<
               const atEndNow = !!location?.atEnd;
               const activeHref = location?.start?.href;
               activeSectionHrefRef.current = activeHref;
+              if (cfi) {
+                lastDisplayTargetRef.current = cfi;
+              }
               setNavigationState((state) => ({
                 ...state,
                 canGoPreviousPage: !atStartNow,
@@ -1597,6 +1651,8 @@ export const BooksReaderPane = forwardRef<
             })
           );
           if (displayResult.status === "inactive") return;
+          lastDisplayTargetRef.current =
+            displayResult.target ?? fallbackDisplayTarget;
           appendDebugEvent("epubjs:display:success", {
             recovered: displayResult.status === "fallback-displayed",
             target: displayResult.target,
@@ -1604,41 +1660,56 @@ export const BooksReaderPane = forwardRef<
           const displayedRendition = displayResult.rendition;
           // display() resolves before content hooks assign fontsReady. Wait for
           // the hook (with a timeout so a stuck hook can't pin the cover open).
-          await Promise.race([
+          await awaitPromiseWithTimeout(
             contentHooksReady,
-            new Promise<void>((resolve) => {
-              window.setTimeout(resolve, FALLBACK_DISPLAY_TIMEOUT_MS);
-            }),
-          ]);
+            FALLBACK_DISPLAY_TIMEOUT_MS
+          );
           if (cancelled || renditionRef.current !== displayedRendition) return;
           const textLayout = resolveEffectiveTextLayout(
             textLayoutSettingRef.current,
             bookLanguageRef.current
           );
           const isVerticalTextLayout = textLayout === "vertical";
-          const reflowedAfterFonts = await reflowEpubAfterFontsSettle({
-            fontsReady: displayedContentFontsReady ?? Promise.resolve(),
-            rendition: displayedRendition,
-            // Vertical writing mode never uses facing-page spreads; forcing
-            // `auto`/`always` after the axis is already vertical sizes columns
-            // against half-width and produces the stacked "tiers" layout.
-            spread: isVerticalTextLayout
-              ? "none"
-              : columnModeToSpread(settings.columnMode),
-            minSpreadWidth: BOOKS_SPREAD_MIN_WIDTH,
-            target: displayResult.target,
-            displayTimeoutMs: FALLBACK_DISPLAY_TIMEOUT_MS,
-            // Must clear+rebuild — resize() no-ops when the host size is
-            // unchanged, which is exactly the first-load case.
-            rebuildViews: isVerticalTextLayout,
-            isActive: () =>
-              !cancelled && renditionRef.current === displayedRendition,
-          });
-          if (reflowedAfterFonts) {
-            appendDebugEvent("epubjs:fonts:reflowed", {
-              textLayout,
-              rebuilt: isVerticalTextLayout,
+          try {
+            const reflowedAfterFonts = await reflowEpubAfterFontsSettle({
+              fontsReady: displayedContentFontsReady ?? Promise.resolve(),
+              rendition: displayedRendition,
+              // Vertical writing mode never uses facing-page spreads; forcing
+              // `auto`/`always` after the axis is already vertical sizes columns
+              // against half-width and produces the stacked "tiers" layout.
+              spread: resolveEpubRenditionSpread(
+                settingsRef.current.columnMode,
+                textLayout
+              ),
+              minSpreadWidth: BOOKS_SPREAD_MIN_WIDTH,
+              target: displayResult.target,
+              fallbackTarget: fallbackDisplayTarget,
+              fontsTimeoutMs: EPUB_FONTS_SETTLE_TIMEOUT_MS,
+              displayTimeoutMs: FALLBACK_DISPLAY_TIMEOUT_MS,
+              // Must clear+rebuild — resize() no-ops when the host size is
+              // unchanged, which is exactly the first-load case.
+              rebuildViews: isVerticalTextLayout,
+              getLatestHostSize: () => {
+                const el = renderHostRef.current;
+                return el
+                  ? { width: el.clientWidth, height: el.clientHeight }
+                  : null;
+              },
+              isActive: () =>
+                !cancelled && renditionRef.current === displayedRendition,
             });
+            if (reflowedAfterFonts) {
+              appendDebugEvent("epubjs:fonts:reflowed", {
+                textLayout,
+                rebuilt: isVerticalTextLayout,
+              });
+            }
+          } catch (reflowErr) {
+            appendDebugEvent(
+              "epubjs:fonts:reflowFailed",
+              { error: reflowErr, textLayout },
+              "warn"
+            );
           }
         } catch (err) {
           // Corrupt / incompatible EPUB — show an error instead of revealing an
@@ -1662,14 +1733,32 @@ export const BooksReaderPane = forwardRef<
           cleanupInstance();
           return;
         }
+        isReadyRef.current = true;
         setIsReady(true);
         setNavigationState((state) => ({ ...state, isReady: true }));
         appendDebugEvent("reader:ready");
+        // Sync any host resize that arrived while initial display/reflow ran
+        // (ResizeObserver intentionally skips resizes while `!isReadyRef.current`
+        // so it cannot destroy the in-flight iframe).
+        const latestHost = renderHostRef.current;
+        if (latestHost && renditionRef.current) {
+          try {
+            resizeEpubRenditionSafely(
+              renditionRef.current,
+              latestHost.clientWidth,
+              latestHost.clientHeight,
+              lastDisplayTargetRef.current
+            );
+          } catch {
+            // ignore
+          }
+        }
         // When opened without a shelf origin (deep link / session restore),
         // dissolve the cover shim shortly after the EPUB finishes laying out.
         // Origin-based opens dismiss via BookFlightOverlay's onComplete.
-        if (!originRect) {
-          window.setTimeout(() => {
+        if (!hasValidBookOriginRect(originRect)) {
+          revealTimerId = window.setTimeout(() => {
+            revealTimerId = null;
             if (!cancelled) setCoverVisible(false);
           }, REVEAL_DELAY_MS);
         }
@@ -1758,6 +1847,11 @@ export const BooksReaderPane = forwardRef<
 
     return () => {
       cancelled = true;
+      isReadyRef.current = false; // pragma: allowlist secret
+      if (revealTimerId !== null) {
+        window.clearTimeout(revealTimerId);
+        revealTimerId = null;
+      }
       cleanupInstance();
     };
     // Only re-create when the book changes.
@@ -1890,7 +1984,7 @@ export const BooksReaderPane = forwardRef<
     if (!isReady || !renditionRef.current) return;
     try {
       renditionRef.current.spread(
-        columnModeToSpread(settings.columnMode),
+        resolveEpubRenditionSpread(settings.columnMode, effectiveTextLayout),
         BOOKS_SPREAD_MIN_WIDTH
       );
       const layout = (
@@ -1906,21 +2000,29 @@ export const BooksReaderPane = forwardRef<
     } catch {
       // ignore
     }
-  }, [isReady, settings.columnMode]);
+  }, [isReady, effectiveTextLayout, settings.columnMode]);
 
   // Keep the rendition sized to the render host (which is inset below the top
-  // clearance and above the progress footer).
+  // clearance and above the progress footer). Skip resizes while initial open
+  // is still in flight so ResizeObserver cannot call `manager.clear()` and
+  // detach the iframe while `document.fonts.ready` / `reportLocation` are pending.
   useResizeObserverWithRef(
     renderHostRef,
     (resizeEntry) => {
       turnSeqRef.current += 1;
       pageCurlRef.current?.cancel();
+      if (!isReadyRef.current) return;
       const rendition = renditionRef.current;
       if (!rendition) return;
       const { width, height } = resizeEntry.contentRect;
       if (width > 0 && height > 0) {
         try {
-          rendition.resize(width, height);
+          resizeEpubRenditionSafely(
+            rendition,
+            width,
+            height,
+            lastDisplayTargetRef.current
+          );
         } catch {
           // ignore
         }
