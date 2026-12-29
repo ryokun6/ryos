@@ -395,6 +395,26 @@ export async function createPendingGoogleSignup(
   return pendingToken;
 }
 
+async function unsealPendingGoogleSignupRecord(
+  parsed: PendingGoogleSignupRecord
+): Promise<PendingGoogleSignupRecord> {
+  const [accessToken, refreshToken] = await Promise.all([
+    openGoogleOAuthToken(
+      parsed.accessToken,
+      `google-oauth:pending:${parsed.sub}:accessToken`
+    ),
+    openGoogleOAuthToken(
+      parsed.refreshToken,
+      `google-oauth:pending:${parsed.sub}:refreshToken`
+    ),
+  ]);
+  return {
+    ...parsed,
+    accessToken: accessToken ?? parsed.accessToken,
+    refreshToken,
+  };
+}
+
 export async function getPendingGoogleSignup(
   redis: RedisLike,
   pendingToken: string
@@ -412,21 +432,7 @@ export async function getPendingGoogleSignup(
   ) {
     return null;
   }
-  const [accessToken, refreshToken] = await Promise.all([
-    openGoogleOAuthToken(
-      parsed.accessToken,
-      `google-oauth:pending:${parsed.sub}:accessToken`
-    ),
-    openGoogleOAuthToken(
-      parsed.refreshToken,
-      `google-oauth:pending:${parsed.sub}:refreshToken`
-    ),
-  ]);
-  return {
-    ...parsed,
-    accessToken: accessToken ?? parsed.accessToken,
-    refreshToken,
-  };
+  return unsealPendingGoogleSignupRecord(parsed);
 }
 
 export async function deletePendingGoogleSignup(
@@ -461,7 +467,7 @@ export async function consumePendingGoogleSignup(
   ) {
     return null;
   }
-  return parsed;
+  return unsealPendingGoogleSignupRecord(parsed);
 }
 
 export function sanitizeUsernameCandidate(raw: string | null | undefined): string {

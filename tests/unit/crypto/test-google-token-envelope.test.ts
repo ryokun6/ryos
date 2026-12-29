@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { FakeRedis } from "../../helpers/fake-redis";
 import {
+  consumePendingGoogleSignup,
   createPendingGoogleSignup,
   getLinkedGoogleAccountByUsername,
   getPendingGoogleSignup,
@@ -117,6 +118,12 @@ describe("Google OAuth at-rest hybrid PQ token envelope", () => {
     const loadedPending = await getPendingGoogleSignup(redis, pendingToken);
     expect(loadedPending?.accessToken).toBe("ya29.pending-access");
     expect(loadedPending?.refreshToken).toBe("1//0g-pending-refresh");
+
+    // Atomic consumption also unseals the tokens and removes the Redis record.
+    const consumedPending = await consumePendingGoogleSignup(redis, pendingToken);
+    expect(consumedPending?.accessToken).toBe("ya29.pending-access");
+    expect(consumedPending?.refreshToken).toBe("1//0g-pending-refresh");
+    expect(await consumePendingGoogleSignup(redis, pendingToken)).toBeNull();
   });
 
   test("reads legacy plaintext Redis records transparently and upgrades them to PQ v2 on write", async () => {
