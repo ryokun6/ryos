@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import type { Ref } from "react";
+import { useCallback, useRef, type CSSProperties, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { usePointerLongPress } from "@/hooks/usePointerLongPress";
@@ -10,6 +10,8 @@ import type {
 import type { BookProgress } from "@/stores/useBooksStore";
 import { BookCover } from "./BookCover";
 import { BookSpineOverlay } from "./BookSpineOverlay";
+import { colorFromString } from "../utils/booksReader";
+import { computeShelfBookTilt } from "../utils/booksTactileTheme";
 import { useBookCover } from "../utils/useBookCover";
 import type { BookCoverInfo } from "../utils/useBookCover";
 
@@ -41,12 +43,29 @@ export const INSTANT_LAYOUT_TRANSITION = {
   layout: { duration: 0 },
 };
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function captureMatrixPose(el: HTMLElement | null): number[] | undefined {
+  if (!el || typeof window === "undefined" || typeof DOMMatrixReadOnly === "undefined") {
+    return undefined;
+  }
+  const transform = window.getComputedStyle(el).transform;
+  if (!transform || transform === "none") return undefined;
+  try {
+    return Array.from(new DOMMatrixReadOnly(transform).toFloat64Array());
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The whole visible "book" — cover + spine highlight + shadow + (grid-only)
- * reading-progress badge. It carries the shared `layoutId`, so the entire book
- * (not just the cover image) morphs between the grid and list layouts, keeping
- * its shadow and spine highlight attached as it moves. The list variant hides
- * the on-cover progress badge (the list row shows progress as separate text).
+ * 3D page slabs & reading-progress badge. It carries the shared `layoutId`, so
+ * the entire book morphs between the grid and list layouts. The list variant
+ * hides the on-cover progress badge and 3D slabs.
  */
 export function BookMorphCover({
   entry,
@@ -58,6 +77,7 @@ export function BookMorphCover({
   layoutAnimated,
   isDark,
   coverRef,
+  cover3dRef,
 }: {
   entry: BooksLibraryEntry;
   info: BookCoverInfo | null;
@@ -71,9 +91,43 @@ export function BookMorphCover({
   /** Dim the cover in dark mode (restored to full brightness on hover). */
   isDark?: boolean;
   coverRef?: Ref<HTMLDivElement>;
+  cover3dRef?: Ref<HTMLDivElement>;
 }) {
   const { t } = useTranslation();
   const isGrid = variant === "grid";
+  const displayTitle = info?.title || entry.name;
+  const spineColor = colorFromString(entry.fileName).bg;
+
+  if (!isGrid) {
+    return (
+      <motion.div
+        ref={coverRef}
+        data-book-path={entry.path}
+        layoutId={morphLayout ? `bookcover-${entry.path}` : undefined}
+        layout={morphLayout}
+        transition={
+          layoutAnimated ? COVER_LAYOUT_TRANSITION : INSTANT_LAYOUT_TRANSITION
+        }
+        className={cn(
+          "relative h-[52px] w-[36px] shrink-0 overflow-hidden rounded-[2px] rounded-l-[3px] transition-[filter] duration-200",
+          isDark && "brightness-[0.85] group-hover:brightness-100"
+        )}
+        style={{
+          boxShadow:
+            "0 1px 1px rgba(39,18,4,0.45), 1px 3px 6px rgba(24,10,0,0.52), 0 0 1px rgba(50,32,16,0.48)",
+        }}
+      >
+        <BookCover
+          title={entry.name}
+          fileName={entry.fileName}
+          info={info}
+          loading={loading}
+          progressInset={false}
+        />
+        <BookSpineOverlay variant="list" />
+      </motion.div>
+    );
+  }
 
   return (
     <motion.div
@@ -85,36 +139,51 @@ export function BookMorphCover({
         layoutAnimated ? COVER_LAYOUT_TRANSITION : INSTANT_LAYOUT_TRANSITION
       }
       className={cn(
-        "relative shrink-0 overflow-hidden",
-        isGrid
-          ? // Lighter resting shadow; grows on hover (button is `group`).
-            "h-[160px] w-[104px] rounded-[2px] rounded-l-[4px] transition-[box-shadow,filter] duration-200 shadow-[0_6px_10px_-5px_rgba(0,0,0,0.75),-2px_0_3px_-2px_rgba(0,0,0,0.45)] group-hover:shadow-[0_18px_26px_-8px_rgba(0,0,0,0.62),-3px_0_5px_-2px_rgba(0,0,0,0.42)]"
-          : "h-[52px] w-[36px] rounded-[2px] rounded-l-[3px] transition-[filter] duration-200",
-        // Dark mode dims the cover; hovering the book (the `group` button/row)
-        // restores it to full brightness.
+        "relative h-[160px] w-[104px] shrink-0 transition-[filter] duration-200",
         isDark && "brightness-[0.85] group-hover:brightness-100"
       )}
-      style={
-        isGrid ? undefined : { boxShadow: "0 3px 6px -2px rgba(0,0,0,0.6)" }
-      }
+      style={{ transformStyle: "preserve-3d" }}
     >
-      <BookCover
-        title={entry.name}
-        fileName={entry.fileName}
-        info={info}
-        loading={loading}
-        progressInset={isGrid && percent > 0}
-      />
-      {/* Spine, hinge, and cover lighting (moves with the book). */}
-      <BookSpineOverlay variant={variant} />
-      {/* Reading progress badge — grid only; the list row shows it as text. */}
-      {isGrid && percent > 0 && (
-        <span className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/55 px-1 py-[2px] text-center text-[9px] font-os-ui text-white">
-          {percent >= 100
-            ? t("apps.books.shelf.finished")
-            : t("apps.books.shelf.percentRead", { percent })}
+      <div ref={cover3dRef} className="books-shelf-cover-3d">
+        {/* 3D hardcover book depth slabs revealed as the book tilts on hover. */}
+        <span aria-hidden className="books-slab-back" />
+        <span
+          aria-hidden
+          className="books-slab-spine"
+          style={{ "--books-spine-color": spineColor } as CSSProperties}
+        >
+          <span className="books-slab-spine-title">{displayTitle}</span>
         </span>
-      )}
+        <span aria-hidden className="books-slab-fore" />
+        <span aria-hidden className="books-slab-head" />
+        <span aria-hidden className="books-slab-tail" />
+
+        {/* Front cover face */}
+        <div
+          className={cn(
+            "relative h-full w-full overflow-hidden rounded-[2px] rounded-l-[4px] transition-shadow duration-200",
+            "shadow-[0_2px_3px_rgba(33,11,0,0.6),0_6px_10px_-3px_rgba(32,9,0,0.68),-2px_0_3px_-2px_rgba(0,0,0,0.45)]",
+            "group-hover:shadow-[0_1px_2px_rgba(35,19,6,0.65)]"
+          )}
+          style={{ transform: "translateZ(0.2px)" }}
+        >
+          <BookCover
+            title={entry.name}
+            fileName={entry.fileName}
+            info={info}
+            loading={loading}
+            progressInset={percent > 0}
+          />
+          <BookSpineOverlay variant="grid" />
+          {percent > 0 && (
+            <span className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/55 px-1 py-[2px] text-center text-[9px] font-os-ui text-white">
+              {percent >= 100
+                ? t("apps.books.shelf.finished")
+                : t("apps.books.shelf.percentRead", { percent })}
+            </span>
+          )}
+        </div>
+      </div>
     </motion.div>
   );
 }
@@ -130,23 +199,62 @@ export function ShelfBook({
 }: ShelfBookProps) {
   const { info, loading } = useBookCover(entry.path, entry.modifiedAt);
   const percent = progress ? Math.round(progress.percentage * 100) : 0;
+  const slotRef = useRef<HTMLButtonElement>(null);
+  const cover3dRef = useRef<HTMLDivElement>(null);
+
   // Long-press (mouse or touch) opens the context menu; the hook's
   // consumeClickIfLongPressFired guards the click-to-open that follows.
   const longPress = usePointerLongPress((e) => {
     onContextMenu?.(entry, e.clientX, e.clientY);
   });
 
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === "touch" || e.buttons !== 0 || prefersReducedMotion()) {
+        return;
+      }
+      const slot = slotRef.current;
+      if (!slot) return;
+      const tilt = computeShelfBookTilt(
+        e.clientX,
+        e.clientY,
+        slot.getBoundingClientRect()
+      );
+      slot.classList.add("is-hovered");
+      slot.style.setProperty("--books-pitch", `${tilt.pitchDeg.toFixed(2)}deg`);
+      slot.style.setProperty("--books-yaw", `${tilt.yawDeg.toFixed(2)}deg`);
+      slot.style.setProperty("--books-shine", `${tilt.shinePct.toFixed(1)}%`);
+      slot.style.setProperty("--books-cast-x", `${tilt.castXPx.toFixed(2)}px`);
+    },
+    []
+  );
+
+  const handlePointerLeave = useCallback(() => {
+    slotRef.current?.classList.remove("is-hovered");
+  }, []);
+
   return (
-    <motion.button
+    <button
+      ref={slotRef}
       type="button"
       onClick={(e) => {
         if (longPress.consumeClickIfLongPressFired()) return;
-        onOpen(entry, e.currentTarget.getBoundingClientRect());
+        const rect = e.currentTarget.getBoundingClientRect();
+        const pose = captureMatrixPose(cover3dRef.current);
+        onOpen(entry, {
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height,
+          pose,
+        });
       }}
       onContextMenu={(e) => {
         e.preventDefault();
         onContextMenu?.(entry, e.clientX, e.clientY);
       }}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
       onMouseDown={longPress.onMouseDown}
       onMouseMove={longPress.onMouseMove}
       onMouseUp={longPress.onMouseUp}
@@ -155,17 +263,12 @@ export function ShelfBook({
       onTouchMove={longPress.onTouchMove}
       onTouchEnd={longPress.onTouchEnd}
       onTouchCancel={longPress.onTouchCancel}
-      whileHover={{ y: -8 }}
-      whileTap={{ scale: 0.96 }}
-      transition={{
-        default: { type: "spring", stiffness: 400, damping: 30 },
-      }}
-      // No overflow-hidden here: the morphing book lives inside, and clipping it
-      // to the button would chop the morph as it travels to/from the list.
-      // `group` so the cover's shadow can grow on hover.
-      className="group relative block h-[160px] w-[104px] shrink-0 touch-pan-y focus:outline-none"
+      // Stationary slot owns perspective & contact shadow so hover tilt
+      // measures against a stable box and the morphing book is never clipped.
+      className="books-shelf-slot group relative block h-[160px] w-[104px] shrink-0 touch-pan-y focus:outline-none"
       title={info?.title || entry.name}
     >
+      <span aria-hidden className="books-contact-shadow" />
       <BookMorphCover
         entry={entry}
         info={info}
@@ -175,7 +278,8 @@ export function ShelfBook({
         morphLayout={morphLayout}
         layoutAnimated={layoutAnimated}
         isDark={isDark}
+        cover3dRef={cover3dRef}
       />
-    </motion.button>
+    </button>
   );
 }

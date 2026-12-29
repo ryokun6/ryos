@@ -112,6 +112,22 @@ export function FitnessMenuBar({ l, onClose }: { l: FitnessLogic; onClose: () =>
               { type: "separator" },
               {
                 type: "action",
+                label: t("apps.fitness.menu.copyDay"),
+                disabled: !l.canCopyWorkoutDay,
+                onClick: () => l.copyWorkoutDay(),
+              },
+              {
+                type: "action",
+                label: t("apps.fitness.menu.pasteDay"),
+                disabled: !l.canPasteWorkoutDay,
+                onClick: () => {
+                  l.pasteWorkoutDay();
+                  if (l.view !== "workouts") l.setView("workouts");
+                },
+              },
+              { type: "separator" },
+              {
+                type: "action",
                 label: t("apps.fitness.menu.goals"),
                 onClick: () => l.setView("body"),
               },

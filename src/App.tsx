@@ -4,7 +4,7 @@ import { Suspense, lazy, useEffect, useMemo, useReducer, useCallback } from "rea
 import { applyDisplayMode } from "./utils/displayMode";
 import { Toaster } from "./components/ui/sonner";
 import { toast } from "@/hooks/useToast";
-import { useAppStoreShallow } from "@/stores/useAppStore";
+import { useAppStore, useAppStoreShallow } from "@/stores/useAppStore";
 import { useDisplaySettingsStoreShallow } from "@/stores/useDisplaySettingsStore";
 import { BootScreen } from "./components/dialogs/BootScreen";
 import { getNextBootMessage, clearNextBootMessage, isBootDebugMode } from "./utils/bootMessage";
@@ -23,6 +23,8 @@ import {
 import {
   getDesktopDownloadUrl,
   getSupportedDesktopDownloadTarget,
+  RYOS_IOS_APP_STORE_URL,
+  shouldOfferIosAppDownload,
 } from "./utils/desktopDownload";
 import { DownloadSimple } from "@phosphor-icons/react";
 import { ScreenSaverOverlay } from "./components/screensavers/ScreenSaverOverlay";
@@ -50,6 +52,26 @@ const DebugLogOverlay = lazy(() =>
 // Convert registry to array
 const apps: AnyApp[] = Object.values(appRegistry);
 const appShellLog = createClientLogger("AppShell");
+const APP_DOWNLOAD_PROMPT_DELAY_MS = 2000;
+
+function showAppDownloadToast(options: {
+  id: string;
+  message: string;
+  actionLabel: string;
+  url: string;
+}): void {
+  toast(options.message, {
+    id: options.id,
+    icon: <DownloadSimple className="size-4" weight="bold" />,
+    duration: Infinity,
+    action: {
+      label: options.actionLabel,
+      onClick: () => {
+        window.open(options.url, "_blank", "noopener,noreferrer");
+      },
+    },
+  });
+}
 
 installNativeToastNotifications();
 
@@ -85,10 +107,18 @@ function bootUiReducer(state: BootUiState, action: BootUiAction): BootUiState {
 
 export function App() {
   const { t } = useTranslation();
-  const { isFirstBoot, setHasBooted, setLastSeenDesktopVersion } = useAppStoreShallow(
+  const {
+    isFirstBoot,
+    setHasBooted,
+    iosAppToastShown,
+    setIosAppToastShown,
+    setLastSeenDesktopVersion,
+  } = useAppStoreShallow(
     (state) => ({
       isFirstBoot: state.isFirstBoot,
       setHasBooted: state.setHasBooted,
+      iosAppToastShown: state.iosAppToastShown,
+      setIosAppToastShown: state.setIosAppToastShown,
       setLastSeenDesktopVersion: state.setLastSeenDesktopVersion,
     })
   );
@@ -222,19 +252,14 @@ export function App() {
         // Mark as seen immediately so dismissing the toast won't show it again
         setLastSeenDesktopVersion(result.version);
         // New version available - show update toast (both web and desktop shell)
-        toast(t("updates.desktopAvailable", {
-          version: result.version,
-          platform: desktopDownloadTarget.platformLabel,
-        }), {
-          id: 'desktop-update',
-          icon: <DownloadSimple className="size-4" weight="bold" />,
-          duration: Infinity,
-          action: {
-            label: t("updates.download"),
-            onClick: () => {
-              window.open(downloadUrl, "_blank");
-            },
-          },
+        showAppDownloadToast({
+          id: "desktop-update",
+          message: t("updates.desktopAvailable", {
+            version: result.version,
+            platform: desktopDownloadTarget.platformLabel,
+          }),
+          actionLabel: t("updates.download"),
+          url: downloadUrl,
         });
       } else if (result.type === 'first-time' && result.version && !isInDesktop) {
         const downloadUrl = getDesktopDownloadUrl(result.version, desktopDownloadTarget);
@@ -244,18 +269,13 @@ export function App() {
         // Mark as seen immediately so dismissing the toast won't show it again
         setLastSeenDesktopVersion(result.version);
         // First time user on web - show initial download toast (not in desktop shell)
-        toast(t("updates.desktopAppOffer", {
-          platform: desktopDownloadTarget.platformLabel,
-        }), {
-          id: 'desktop-update',
-          icon: <DownloadSimple className="size-4" weight="bold" />,
-          duration: Infinity,
-          action: {
-            label: t("updates.download"),
-            onClick: () => {
-              window.open(downloadUrl, "_blank");
-            },
-          },
+        showAppDownloadToast({
+          id: "desktop-update",
+          message: t("updates.desktopAppOffer", {
+            platform: desktopDownloadTarget.platformLabel,
+          }),
+          actionLabel: t("updates.download"),
+          url: downloadUrl,
         });
       } else if (result.type === 'first-time' && result.version && isInDesktop) {
         // First time in desktop shell - just store the version without showing toast
@@ -276,13 +296,48 @@ export function App() {
           showDesktopUpdateToast(result);
         }
       });
-    }, 2000);
+    }, APP_DOWNLOAD_PROMPT_DELAY_MS);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   }, [setLastSeenDesktopVersion, t]);
+
+  // Show App Store download toast once for visitors browsing on iOS
+  useEffect(() => {
+    if (showBootScreen || iosAppToastShown) {
+      return;
+    }
+
+    const shouldShowIosOffer =
+      !getSupportedDesktopDownloadTarget() && shouldOfferIosAppDownload();
+    appShellLog.debug("Evaluating iOS app offer prompt", {
+      shouldShowIosOffer,
+    });
+
+    if (!shouldShowIosOffer) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      if (useAppStore.getState().iosAppToastShown) {
+        return;
+      }
+      // Mark as seen immediately so dismissing the toast won't show it again
+      setIosAppToastShown();
+      showAppDownloadToast({
+        id: "ios-app-offer",
+        message: t("updates.iosAppOffer"),
+        actionLabel: t("updates.iosAppAction"),
+        url: RYOS_IOS_APP_STORE_URL,
+      });
+    }, APP_DOWNLOAD_PROMPT_DELAY_MS);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [iosAppToastShown, setIosAppToastShown, showBootScreen, t]);
 
   if (showBootScreen) {
     return (

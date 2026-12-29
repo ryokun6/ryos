@@ -300,4 +300,44 @@ describe("app store hydration", () => {
       nextInstanceId: 0,
     });
   });
+
+  test("persists and rehydrates iosAppToastShown dismissal state", async () => {
+    installViewport(390, 844);
+    const storage = new MemoryStorage();
+    const { useAppStore } = (await import(
+      "../../../src/stores/useAppStore"
+    )) as { useAppStore: typeof UseAppStoreHook };
+
+    useAppStore.persist.setOptions({
+      storage: createJSONStorage(() => storage),
+    });
+    useAppStore.setState({ iosAppToastShown: false }); // pragma: allowlist secret
+    expect(useAppStore.getState().iosAppToastShown).toBe(false); // pragma: allowlist secret
+
+    useAppStore.getState().setIosAppToastShown();
+    expect(useAppStore.getState().iosAppToastShown).toBe(true);
+
+    const raw = storage.getItem("ryos:app-store");
+    expect(raw).not.toBeNull();
+    expect(JSON.parse(raw!).state.iosAppToastShown).toBe(true);
+
+    // Reset in-memory state on a fresh storage, then rehydrate from the saved snapshot.
+    const scratchStorage = new MemoryStorage();
+    useAppStore.persist.setOptions({
+      storage: createJSONStorage(() => scratchStorage),
+    });
+    useAppStore.setState({ iosAppToastShown: false }); // pragma: allowlist secret
+    expect(useAppStore.getState().iosAppToastShown).toBe(false); // pragma: allowlist secret
+
+    useAppStore.persist.setOptions({
+      storage: createJSONStorage(() => storage),
+    });
+    await useAppStore.persist.rehydrate();
+    expect(useAppStore.getState().iosAppToastShown).toBe(true);
+
+    useAppStore.persist.setOptions({
+      storage: createJSONStorage(() => scratchStorage),
+    });
+    useAppStore.setState({ iosAppToastShown: false }); // pragma: allowlist secret
+  });
 });

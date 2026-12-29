@@ -32,6 +32,7 @@ import { createRedis, type Redis } from "./redis.js";
 import { parseJSON } from "./redis-helpers.js";
 import { decodeHtmlEntitiesOnce } from "./html-entities.js";
 import { createLogger, generateRequestId } from "./_logging.js";
+import { getOutboundTlsOptions } from "./_tls.js";
 import { redisKeys, sha256RedisIdentifier } from "../../src/shared/redisKeys.js";
 import type { ApiChatMessage, ApiChatRoom } from "../../src/shared/contracts/chat.js";
 
@@ -274,7 +275,10 @@ function getSession(env: ApnsEnv): http2.ClientHttp2Session {
   const existing = sessions.get(env);
   if (existing && !existing.closed && !existing.destroyed) return existing;
 
-  const session = http2.connect(apnsHosts[env]);
+  const targetUrl = apnsHosts[env];
+  const session = targetUrl.startsWith("https://")
+    ? http2.connect(targetUrl, getOutboundTlsOptions())
+    : http2.connect(targetUrl);
   const drop = () => {
     if (sessions.get(env) === session) sessions.delete(env);
   };

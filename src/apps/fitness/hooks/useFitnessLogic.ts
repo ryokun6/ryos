@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import type { FitnessInitialData } from "@/apps/base/types";
 import { useAppHelpAboutDialogs } from "@/hooks/useAppHelpAboutDialogs";
@@ -89,6 +90,7 @@ export function useFitnessLogic({ initialData }: { initialData?: FitnessInitialD
       profile: s.profile,
       goals: s.goals,
       foodEntries: s.foodEntries,
+      workoutClipboard: s.workoutClipboard,
     }))
   );
   const setView = useFitnessStore((s) => s.setView);
@@ -180,6 +182,48 @@ export function useFitnessLogic({ initialData }: { initialData?: FitnessInitialD
     return store.addWorkoutEntry(workoutId, exercise.id, exercise.name);
   }, []);
 
+  const activeWorkout = useMemo(
+    () =>
+      state.workouts
+        .filter((w) => w.date === workoutDate)
+        .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null,
+    [state.workouts, workoutDate]
+  );
+  const canCopyWorkoutDay = Boolean(activeWorkout?.entries.length);
+  const canPasteWorkoutDay = Boolean(state.workoutClipboard?.entries.length);
+
+  const copyWorkoutDay = useCallback(
+    (date = workoutDate) => {
+      const store = useFitnessStore.getState();
+      const planned = focusForDate(store.schedule, date);
+      const copied = store.copyWorkoutDay(date, planned === "rest" ? null : planned);
+      if (!copied) return null;
+      toast.success(t("apps.fitness.toasts.copiedExercises", { count: copied.entries.length }));
+      return copied;
+    },
+    [workoutDate, t]
+  );
+
+  const pasteWorkoutDay = useCallback(
+    (date = workoutDate) => {
+      const result = useFitnessStore.getState().pasteWorkoutDay(date);
+      if (result.added > 0 && result.skipped > 0) {
+        toast.success(
+          t("apps.fitness.toasts.pastedExercisesSkipped", {
+            count: result.added,
+            skipped: result.skipped,
+          })
+        );
+      } else if (result.added > 0) {
+        toast.success(t("apps.fitness.toasts.pastedExercises", { count: result.added }));
+      } else if (result.skipped > 0) {
+        toast.info(t("apps.fitness.toasts.pasteAllDuplicate"));
+      }
+      return result;
+    },
+    [workoutDate, t]
+  );
+
   const goToView = useCallback((view: FitnessView) => setView(view), [setView]);
 
   return {
@@ -204,6 +248,10 @@ export function useFitnessLogic({ initialData }: { initialData?: FitnessInitialD
     setSelectedExerciseId,
     openExercise,
     addExerciseToDay,
+    canCopyWorkoutDay,
+    canPasteWorkoutDay,
+    copyWorkoutDay,
+    pasteWorkoutDay,
     workoutDate,
     setWorkoutDate,
     foodDate,

@@ -32,6 +32,16 @@ export interface WindowFrameProps {
   isCoverFlowActive?: boolean;
   // Disable auto-hide for notitlebar material (keeps titlebar always visible)
   disableTitlebarAutoHide?: boolean;
+  /**
+   * Optional appearance override for the macOS `notitlebar` title bar strip
+   * (e.g. Books open-book view blending the title bar cleanly into the reading
+   * background color with legible title text).
+   */
+  titleBarAppearance?: {
+    background?: string;
+    textColor?: string;
+    textShadow?: string;
+  };
   // Custom content for the right side of the titlebar (replaces fullscreen button if provided)
   titleBarRightContent?: React.ReactNode;
   /**

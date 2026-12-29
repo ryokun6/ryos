@@ -141,6 +141,82 @@ describe("abortableFetch", () => {
     expect(response.status).toBe(200);
     expect(attempts).toBe(2);
   });
+
+  test("does not retry NotSupportedError or ERR_INVALID_URL failures", async () => {
+    let notSupportedAttempts = 0;
+    await expect(
+      abortableFetch(
+        "/data/filesystem.json",
+        {
+          timeout: 1000,
+          retry: { maxAttempts: 3, initialDelayMs: 5000 },
+        },
+        {
+          fetch: async () => {
+            notSupportedAttempts += 1;
+            throw new DOMException(
+              'Failed to construct \'Request\': Invalid URL "/data/filesystem.json" on document location \'about:blank\'.',
+              "NotSupportedError"
+            );
+          },
+        }
+      )
+    ).rejects.toThrow("Invalid URL");
+    expect(notSupportedAttempts).toBe(1);
+
+    let invalidUrlAttempts = 0;
+    await expect(
+      abortableFetch(
+        "/data/applets.json",
+        {
+          timeout: 1000,
+          retry: { maxAttempts: 3, initialDelayMs: 5000 },
+        },
+        {
+          fetch: async () => {
+            invalidUrlAttempts += 1;
+            const err = new TypeError("fetch() URL is invalid") as TypeError & {
+              code?: string;
+            };
+            err.code = "ERR_INVALID_URL";
+            throw err;
+          },
+        }
+      )
+    ).rejects.toThrow("fetch() URL is invalid");
+    expect(invalidUrlAttempts).toBe(1);
+  });
+
+  test("aborts immediately during retry backoff delay", async () => {
+    const controller = new AbortController();
+    let attempts = 0;
+
+    const promise = abortableFetch(
+      "/transient-then-abort",
+      {
+        signal: controller.signal,
+        timeout: 1000,
+        retry: {
+          maxAttempts: 2,
+          initialDelayMs: 30_000,
+          onRetry: () => {
+            queueMicrotask(() => controller.abort());
+          },
+        },
+      },
+      {
+        fetch: async () => {
+          attempts += 1;
+          throw new Error("network down");
+        },
+      }
+    );
+
+    const startedAt = Date.now();
+    await expect(promise).rejects.toThrow("Aborted");
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+    expect(attempts).toBe(1);
+  });
 });
 
 describe("apiRequest retry defaults", () => {

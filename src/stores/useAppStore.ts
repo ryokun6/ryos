@@ -115,6 +115,8 @@ interface AppStoreState {
   setHasBooted: () => void;
   macAppToastShown: boolean;
   setMacAppToastShown: () => void;
+  iosAppToastShown: boolean;
+  setIosAppToastShown: () => void;
   lastSeenDesktopVersion: string | null;
   setLastSeenDesktopVersion: (version: string) => void;
   _debugCheckInstanceIntegrity: () => void;
@@ -329,6 +331,8 @@ const createUseAppStore = () =>
       setHasBooted: () => set({ isFirstBoot: false }),
       macAppToastShown: false,
       setMacAppToastShown: () => set({ macAppToastShown: true }),
+      iosAppToastShown: false, // pragma: allowlist secret
+      setIosAppToastShown: () => set({ iosAppToastShown: true }),
       lastSeenDesktopVersion: null,
       setLastSeenDesktopVersion: (version) => set({ lastSeenDesktopVersion: version }),
 
@@ -974,6 +978,7 @@ const createUseAppStore = () =>
         // Boot/version state
         isFirstBoot: state.isFirstBoot,
         macAppToastShown: state.macAppToastShown,
+        iosAppToastShown: state.iosAppToastShown,
         lastSeenDesktopVersion: state.lastSeenDesktopVersion,
         ryOSVersion: state.ryOSVersion,
         ryOSBuildNumber: state.ryOSBuildNumber,

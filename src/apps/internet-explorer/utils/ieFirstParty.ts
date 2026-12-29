@@ -6,7 +6,8 @@
  *   os.ryo.lu) load directly with `allow-same-origin`: ryOS needs its storage
  *   to boot, and it is our own code. Their `/api/` paths never count, so API
  *   responses (the proxy included) are never framed with the app origin.
- * - `https://ryo.lu` loads directly with `allow-same-origin`.
+ * - `https://ryo.lu` and `https://lake.ryo.lu` load directly with
+ *   `allow-same-origin`.
  * - Other https subdomains of ryo.lu load directly with scripts but without
  *   `allow-same-origin`; some of them (deploy tooling, user content) are not
  *   ours to vouch for.
@@ -19,11 +20,14 @@
 
 export const DEFAULT_APP_ORIGIN = "https://os.ryo.lu";
 export const RYO_APEX_HOST = "ryo.lu";
+export const RYO_FIRST_PARTY_HOSTS = [RYO_APEX_HOST, "lake.ryo.lu"] as const;
+
+const RYO_FIRST_PARTY_HOST_SET = new Set<string>(RYO_FIRST_PARTY_HOSTS);
 
 export type IeTargetTrust =
   /** ryOS itself: direct load, scripts + allow-same-origin. */
   | "app"
-  /** ryo.lu: direct load, scripts + allow-same-origin. */
+  /** Trusted ryo.lu hosts (ryo.lu, lake.ryo.lu): direct load, scripts + allow-same-origin. */
   | "ryo"
   /** Another https ryo.lu subdomain: direct load, scripts only. */
   | "ryo-subdomain"
@@ -115,7 +119,7 @@ export function classifyIeTarget(url: string, ctx: IeTrustContext): IeTargetTrus
 
   if (parsed.protocol !== "https:" || parsed.port !== "") return "external";
   const host = parsed.hostname.toLowerCase();
-  if (host === RYO_APEX_HOST) return "ryo";
+  if (RYO_FIRST_PARTY_HOST_SET.has(host)) return "ryo";
   if (host.endsWith(`.${RYO_APEX_HOST}`)) return "ryo-subdomain";
   return "external";
 }

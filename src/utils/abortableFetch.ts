@@ -11,6 +11,41 @@ class HttpStatusError extends Error {
   }
 }
 
+function isNonRetryableFetchError(err: unknown): boolean {
+  if (err instanceof HttpStatusError) {
+    return true;
+  }
+  const record =
+    err && typeof err === "object" ? (err as Record<string, unknown>) : null;
+  const name = record && "name" in record ? String(record.name) : "";
+  const code = record && "code" in record ? String(record.code) : "";
+  return (
+    name === "AbortError" ||
+    name === "NotSupportedError" ||
+    code === "ERR_INVALID_URL"
+  );
+}
+
+async function waitForRetryDelay(
+  delayMs: number,
+  signal?: AbortSignal
+): Promise<void> {
+  if (signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export interface AbortableFetchOptions extends RequestInit {
   /** Timeout in milliseconds (default: 30000) */
   timeout?: number;
@@ -129,23 +164,16 @@ export async function abortableFetch(
           initialDelayMs * Math.pow(backoffMultiplier, attempt - 1);
         retry?.onRetry?.(attempt, delayMs, timeoutError);
 
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-        if (externalSignal?.aborted) {
-          throw new DOMException("Aborted", "AbortError");
-        }
+        await waitForRetryDelay(delayMs, externalSignal ?? undefined);
 
         attempt++;
         continue;
       }
 
-      // Don't retry on intentional cancellations. An external-signal / unmount
-      // abort stays an AbortError so callers keep treating it as a silent,
-      // expected cancellation rather than a real failure.
-      if (err instanceof Error && err.name === "AbortError") {
-        throw err;
-      }
-
-      if (err instanceof HttpStatusError) {
+      // Don't retry on intentional cancellations, HTTP status errors, or
+      // deterministic invalid-URL / unsupported-request errors (e.g. relative
+      // URLs against happy-dom's about:blank or bare runtimes).
+      if (isNonRetryableFetchError(err)) {
         throw err;
       }
 
@@ -159,10 +187,10 @@ export async function abortableFetch(
       retry?.onRetry?.(attempt, delayMs, err as Error);
 
       // Wait before retrying
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await waitForRetryDelay(delayMs, externalSignal ?? undefined);
 
       // Check if aborted during delay
-      if (externalSignal?.aborted || controller.signal.aborted) {
+      if (controller.signal.aborted) {
         throw new DOMException("Aborted", "AbortError");
       }
 

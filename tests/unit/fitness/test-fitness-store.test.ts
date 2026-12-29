@@ -8,8 +8,10 @@ import {
   sanitizeGoals,
   sanitizePlan,
   sanitizeWorkout,
+  sanitizeWorkoutClipboard,
   useFitnessStore,
 } from "../../../src/stores/useFitnessStore";
+import { STORAGE_KEYS } from "../../../src/utils/storageKeys";
 import { useCloudSyncStore } from "../../../src/stores/useCloudSyncStore";
 import { DELETION_BUCKET_PREFIXES, SYNC_CODECS } from "../../../src/sync/codecs";
 
@@ -30,6 +32,7 @@ function resetStores() {
     foodEntries: [],
     goals: sanitizeGoals({}),
     planUpdatedAt: 0,
+    workoutClipboard: null,
   });
   useCloudSyncStore.setState((state) => ({
     deletionMarkers: {
@@ -137,6 +140,59 @@ describe("fitness sanitizers", () => {
     expect(plan?.goals.weeklyWorkoutTarget).toBe(3);
     expect(plan?.profile.activityLevel).toBe("moderate");
     expect(plan?.updatedAt).toBe(5);
+  });
+
+  test("workout clipboard drops invalid payloads, dedupes exercises, and sanitizes sets", () => {
+    expect(sanitizeWorkoutClipboard(null)).toBeNull();
+    expect(sanitizeWorkoutClipboard({ focus: "full", entries: [] })).toBeNull();
+    expect(sanitizeWorkoutClipboard({ focus: "full", entries: [{ name: "missing id" }] })).toBeNull();
+
+    const clean = sanitizeWorkoutClipboard({
+      focus: "upper",
+      copiedAt: 123,
+      entries: [
+        {
+          exerciseId: "Barbell_Bench_Press",
+          name: "Bench Press",
+          sets: [
+            { reps: 8.6, weightKg: 60 },
+            { reps: -2, weightKg: 50 },
+            null,
+          ],
+        },
+        {
+          exerciseId: "Barbell_Bench_Press",
+          name: "Duplicate",
+          sets: [{ reps: 5, weightKg: 80 }],
+        },
+        {
+          exerciseId: "Pullups",
+          sets: [],
+        },
+      ],
+    });
+    expect(clean).toEqual({
+      focus: "upper",
+      copiedAt: 123,
+      entries: [
+        {
+          exerciseId: "Barbell_Bench_Press",
+          name: "Bench Press",
+          sets: [{ reps: 9, weightKg: 60 }],
+        },
+        {
+          exerciseId: "Pullups",
+          name: "Pullups",
+          sets: [],
+        },
+      ],
+    });
+
+    const badFocus = sanitizeWorkoutClipboard({
+      focus: "not-a-focus",
+      entries: [{ exerciseId: "Plank", name: "Plank", sets: [] }],
+    });
+    expect(badFocus?.focus).toBeNull();
   });
 });
 
@@ -277,6 +333,129 @@ describe("fitness store", () => {
     store.setScheduleDay(6, { focus: "cardio" });
     store.setScheduleDay(9, { focus: "core" });
     expect(useFitnessStore.getState().schedule[6].focus).toBe("cardio");
+  });
+
+  test("copy and paste workout day reproduces exercises, sets, and day type", async () => {
+    const store = useFitnessStore.getState();
+
+    // Nothing copied yet: paste is a no-op
+    expect(store.pasteWorkoutDay("2026-11-30")).toEqual({ added: 0, skipped: 0, workoutId: null });
+    // Empty day: copy returns null
+    expect(store.copyWorkoutDay("2026-11-29", "full")).toBeNull();
+
+    // Build source day with exercises, sets, and focus
+    const srcId = store.ensureWorkout("2026-11-29", "full");
+    const squatId = store.addWorkoutEntry(srcId, "Barbell_Squat", "Barbell Squat")!;
+    store.addSet(srcId, squatId, { reps: 5, weightKg: 100 });
+    store.addSet(srcId, squatId, { reps: 5, weightKg: 105 });
+    const benchId = store.addWorkoutEntry(srcId, "Barbell_Bench_Press", "Bench Press")!;
+    store.addSet(srcId, benchId, { reps: 8, weightKg: 70 });
+
+    const copied = store.copyWorkoutDay("2026-11-29");
+    expect(copied?.focus).toBe("full");
+    expect(copied?.entries).toEqual([
+      {
+        exerciseId: "Barbell_Squat",
+        name: "Barbell Squat",
+        sets: [
+          { reps: 5, weightKg: 100 },
+          { reps: 5, weightKg: 105 },
+        ],
+      },
+      {
+        exerciseId: "Barbell_Bench_Press",
+        name: "Bench Press",
+        sets: [{ reps: 8, weightKg: 70 }],
+      },
+    ]);
+
+    // Copying an empty day must not clobber the existing clipboard
+    expect(store.copyWorkoutDay("2026-12-01")).toBeNull();
+    expect(useFitnessStore.getState().workoutClipboard?.entries).toHaveLength(2);
+
+    // Mutating the source day after copying must not affect the clipboard
+    store.updateSet(srcId, squatId, 0, { reps: 12, weightKg: 60 });
+    expect(useFitnessStore.getState().workoutClipboard?.entries[0].sets[0]).toEqual({
+      reps: 5,
+      weightKg: 100,
+    });
+
+    // Paste onto an empty day: creates workout with copied type, cloned sets, fresh ids
+    const firstPaste = store.pasteWorkoutDay("2026-11-30");
+    expect(firstPaste.added).toBe(2);
+    expect(firstPaste.skipped).toBe(0);
+    const nov30 = useFitnessStore.getState().workouts.find((w) => w.date === "2026-11-30")!;
+    expect(nov30.focus).toBe("full");
+    expect(nov30.entries.map((e) => e.exerciseId)).toEqual(["Barbell_Squat", "Barbell_Bench_Press"]);
+    expect(nov30.entries[0].id).not.toBe(squatId);
+    expect(nov30.entries[0].sets).toEqual([
+      { reps: 5, weightKg: 100 },
+      { reps: 5, weightKg: 105 },
+    ]);
+
+    // Paste onto a day that already has one of the exercises and its own focus:
+    // appends non-duplicates, skips duplicates without altering existing sets, keeps existing focus
+    const existingDayId = store.ensureWorkout("2026-12-02", "legs");
+    const existingSquatId = store.addWorkoutEntry(existingDayId, "Barbell_Squat", "Barbell Squat")!;
+    store.addSet(existingDayId, existingSquatId, { reps: 3, weightKg: 120 });
+
+    const mergePaste = store.pasteWorkoutDay("2026-12-02");
+    expect(mergePaste).toEqual({ added: 1, skipped: 1, workoutId: existingDayId });
+    const dec02 = useFitnessStore.getState().workouts.find((w) => w.id === existingDayId)!;
+    expect(dec02.focus).toBe("legs");
+    expect(dec02.entries.map((e) => e.exerciseId)).toEqual(["Barbell_Squat", "Barbell_Bench_Press"]);
+    expect(dec02.entries[0].sets).toEqual([{ reps: 3, weightKg: 120 }]);
+    expect(dec02.entries[1].sets).toEqual([{ reps: 8, weightKg: 70 }]);
+
+    // Pasting again when all exercises already exist skips all
+    expect(store.pasteWorkoutDay("2026-12-02")).toEqual({
+      added: 0,
+      skipped: 2,
+      workoutId: existingDayId,
+    });
+
+    // Target day with no focus (focus: null) adopts the copied focus
+    const noFocusId = store.ensureWorkout("2026-12-03", null);
+    store.addWorkoutEntry(noFocusId, "Plank", "Plank");
+    const adoptPaste = store.pasteWorkoutDay("2026-12-03");
+    expect(adoptPaste).toEqual({ added: 2, skipped: 0, workoutId: noFocusId });
+    const dec03 = useFitnessStore.getState().workouts.find((w) => w.id === noFocusId)!;
+    expect(dec03.focus).toBe("full");
+    expect(dec03.entries.map((e) => e.exerciseId)).toEqual([
+      "Plank",
+      "Barbell_Squat",
+      "Barbell_Bench_Press",
+    ]);
+
+    // Persists across reloads via Zustand persist storage
+    await settleAllPersistWrites();
+    const rawPersisted = localStorage.getItem(STORAGE_KEYS.fitness);
+    expect(rawPersisted).toBeTruthy();
+    expect(JSON.parse(rawPersisted!).state.workoutClipboard).toMatchObject({
+      focus: "full",
+      entries: [{ exerciseId: "Barbell_Squat" }, { exerciseId: "Barbell_Bench_Press" }],
+    });
+
+    // Rehydrates cleanly from persisted storage after a simulated reload
+    useFitnessStore.setState({ workoutClipboard: null });
+    await settleAllPersistWrites();
+    localStorage.setItem(STORAGE_KEYS.fitness, rawPersisted!);
+    await useFitnessStore.persist.rehydrate();
+    expect(useFitnessStore.getState().workoutClipboard?.focus).toBe("full");
+    expect(useFitnessStore.getState().workoutClipboard?.entries).toHaveLength(2);
+
+    // clearAllData clears the clipboard
+    useFitnessStore.getState().clearAllData();
+    expect(useFitnessStore.getState().workoutClipboard).toBeNull();
+  });
+
+  test("copyWorkoutDay uses fallback focus when workout has no explicit focus, ignoring rest", () => {
+    const store = useFitnessStore.getState();
+    const id = store.ensureWorkout("2026-12-04", null);
+    store.addWorkoutEntry(id, "Plank", "Plank");
+
+    expect(store.copyWorkoutDay("2026-12-04", "core")?.focus).toBe("core");
+    expect(store.copyWorkoutDay("2026-12-04", "rest")?.focus).toBeNull();
   });
 });
 

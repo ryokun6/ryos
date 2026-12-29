@@ -67,6 +67,7 @@ export function WindowFrame({
   onCoverFlowToggle,
   isCoverFlowActive = false,
   disableTitlebarAutoHide = false,
+  titleBarAppearance,
   titleBarRightContent,
   drawer,
 }: WindowFrameProps) {
@@ -454,6 +455,7 @@ export function WindowFrame({
                     isForeground={isForeground}
                     isNoTitlebar={isNoTitlebar}
                     disableTitlebarAutoHide={effectiveDisableTitlebarAutoHide}
+                    titleBarAppearance={titleBarAppearance}
                     isTitlebarHovered={isTitlebarHovered}
                     effectiveTransparentBackground={
                       effectiveTransparentBackground

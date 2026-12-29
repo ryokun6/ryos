@@ -30,7 +30,8 @@ export function getDefaultIeTrustContext(): IeTrustContext {
 
 /**
  * Pick the sandbox for an IE iframe `src`.
- * - ryOS app origins and ryo.lu (see `ieFirstParty`) get `allow-same-origin`.
+ * - ryOS app origins and trusted ryo.lu hosts (ryo.lu, lake.ryo.lu — see
+ *   `ieFirstParty`) get `allow-same-origin`.
  * - Other ryo.lu hosts, the isolated proxy host and anything under an app
  *   origin's `/api/` stay opaque: they are same-site with ryOS or serve
  *   proxied content.

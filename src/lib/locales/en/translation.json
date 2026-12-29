@@ -5613,6 +5613,8 @@
         "sync": "Sync Now",
         "units": "Units",
         "plan": "Plan",
+        "copyDay": "Copy Day",
+        "pasteDay": "Paste Day",
         "goals": "Goals…"
       },
       "units": {
@@ -5633,7 +5635,14 @@
         "addedToDay": "Added {{name}} to {{date}}",
         "templateApplied": "Applied the {{name}} plan",
         "statsSaved": "Body stats saved",
-        "foodSaved": "Saved {{name}} to your food log"
+        "foodSaved": "Saved {{name}} to your food log",
+        "copiedExercises_one": "Copied {{count}} Exercise",
+        "copiedExercises_other": "Copied {{count}} Exercises",
+        "pastedExercises_one": "Pasted {{count}} Exercise",
+        "pastedExercises_other": "Pasted {{count}} Exercises",
+        "pastedExercisesSkipped_one": "Pasted {{count}} Exercise ({{skipped}} Already Logged)",
+        "pastedExercisesSkipped_other": "Pasted {{count}} Exercises ({{skipped}} Already Logged)",
+        "pasteAllDuplicate": "All copied exercises are already on this day"
       },
       "categories": {
         "strength": "Strength",
@@ -5742,6 +5751,10 @@
       },
       "workouts": {
         "focus": "Focus",
+        "moreActions": "More",
+        "type": "Type",
+        "copyExercises": "Copy Exercises",
+        "paste": "Paste",
         "deleteWorkout": "Delete Workout",
         "addExercisePlaceholder": "Add an exercise…",
         "suggested": "Suggested for {{focus}}",
@@ -6213,7 +6226,9 @@
   "updates": {
     "desktopAvailable": "ryOS {{version}} for {{platform}} is available",
     "desktopAppOffer": "ryOS is available as a {{platform}} app",
-    "download": "Download"
+    "download": "Download",
+    "iosAppOffer": "Get ryOS mobile on the App Store",
+    "iosAppAction": "Get"
   },
   "settings": {
     "language": {

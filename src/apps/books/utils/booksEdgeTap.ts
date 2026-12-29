@@ -1,6 +1,7 @@
 export const BOOKS_EDGE_TAP_RATIO = 0.2;
 
 export type BooksPageTurnDirection = "prev" | "next";
+export type BooksEdgeSide = "left" | "right";
 
 interface ResolveBooksEdgeTapDirectionOptions {
   clientX: number;
@@ -39,4 +40,48 @@ export function resolveBooksEdgeTapDirection({
     return isVerticalText ? "prev" : "next";
   }
   return null;
+}
+
+/**
+ * Resolve which outer edge (`"left"` or `"right"`) a pointer event on the
+ * `.books-volume` container hit, covering the leather binding surround,
+ * stacked leaf edges, paper margin/gutter, and the full 20% edge-tap band with
+ * zero dead gap beside the EPUB iframe.
+ */
+export function resolveBooksOuterEdgeSide({
+  xInHost,
+  hostWidth,
+  sideClearance,
+}: {
+  xInHost: number;
+  hostWidth: number;
+  sideClearance: number;
+}): BooksEdgeSide | null {
+  if (
+    !Number.isFinite(xInHost) ||
+    !Number.isFinite(hostWidth) ||
+    hostWidth <= 0
+  ) {
+    return null;
+  }
+  const safeClearance =
+    Number.isFinite(sideClearance) && sideClearance > 0 ? sideClearance : 0;
+  const edgeZone = Math.min(
+    hostWidth * 0.45,
+    Math.max(safeClearance + 28, hostWidth * BOOKS_EDGE_TAP_RATIO, 48)
+  );
+  if (xInHost <= edgeZone) return "left";
+  if (xInHost >= hostWidth - edgeZone) return "right";
+  return null;
+}
+
+/** Convert a physical book edge side into logical turn direction, respecting vertical RTL. */
+export function edgeSideToTurnDirection(
+  side: BooksEdgeSide,
+  isVerticalText: boolean
+): BooksPageTurnDirection {
+  if (side === "right") {
+    return isVerticalText ? "prev" : "next";
+  }
+  return isVerticalText ? "next" : "prev";
 }

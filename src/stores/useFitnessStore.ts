@@ -20,6 +20,8 @@ import {
   type UnitSystem,
   type WeeklySchedule,
   type Workout,
+  type WorkoutClipboard,
+  type WorkoutClipboardEntry,
   type WorkoutEntry,
   type WorkoutSet,
 } from "@/apps/fitness/types";
@@ -84,6 +86,37 @@ export function sanitizeWorkoutSet(value: unknown): WorkoutSet | null {
   const weightKg = num(raw.weightKg, 0, 1000);
   if (reps == null || weightKg == null) return null;
   return { reps: Math.round(reps), weightKg };
+}
+
+export function sanitizeWorkoutClipboard(value: unknown): WorkoutClipboard | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<WorkoutClipboard>;
+  if (!Array.isArray(raw.entries)) return null;
+  const seen = new Set<string>();
+  const entries: WorkoutClipboardEntry[] = [];
+  for (const item of raw.entries) {
+    if (entries.length >= MAX_ENTRIES_PER_WORKOUT) break;
+    const entry = (item ?? {}) as Partial<WorkoutClipboardEntry>;
+    const exerciseId = str(entry.exerciseId, 120);
+    if (!exerciseId || seen.has(exerciseId)) continue;
+    seen.add(exerciseId);
+    entries.push({
+      exerciseId,
+      name: str(entry.name, 120) || exerciseId,
+      sets: Array.isArray(entry.sets)
+        ? entry.sets.slice(0, MAX_SETS_PER_ENTRY).flatMap((s) => {
+            const set = sanitizeWorkoutSet(s);
+            return set ? [set] : [];
+          })
+        : [],
+    });
+  }
+  if (entries.length === 0) return null;
+  return {
+    focus: isFocusArea(raw.focus) ? raw.focus : null,
+    entries,
+    copiedAt: timestamp(raw.copiedAt, 0),
+  };
 }
 
 export function sanitizeWorkout(value: unknown, id: string, now = Date.now()): Workout | null {
@@ -256,6 +289,12 @@ function sanitizeList<T>(
 export type NewBodyStat = Omit<BodyStatEntry, "id" | "createdAt" | "updatedAt">;
 export type NewFoodEntry = Omit<FoodEntry, "id" | "createdAt" | "updatedAt">;
 
+export interface PasteWorkoutResult {
+  added: number;
+  skipped: number;
+  workoutId: string | null;
+}
+
 interface FitnessStoreState {
   view: FitnessView;
   units: UnitSystem;
@@ -266,6 +305,7 @@ interface FitnessStoreState {
   goals: FitnessGoals;
   foodEntries: FoodEntry[];
   planUpdatedAt: number;
+  workoutClipboard: WorkoutClipboard | null;
 
   setView: (view: FitnessView) => void;
   setUnits: (units: UnitSystem) => void;
@@ -278,6 +318,9 @@ interface FitnessStoreState {
   addSet: (workoutId: string, entryId: string, set: WorkoutSet) => void;
   updateSet: (workoutId: string, entryId: string, index: number, set: WorkoutSet) => void;
   removeSet: (workoutId: string, entryId: string, index: number) => void;
+  copyWorkoutDay: (date: string, fallbackFocus?: FocusArea | null) => WorkoutClipboard | null;
+  pasteWorkoutDay: (date: string) => PasteWorkoutResult;
+  clearWorkoutClipboard: () => void;
 
   setScheduleDay: (index: number, patch: Partial<ScheduleDay>) => void;
   applyScheduleTemplate: (id: ScheduleTemplateId) => void;
@@ -323,6 +366,12 @@ function mapEntry(
   }));
 }
 
+function latestWorkoutForDate(workouts: readonly Workout[], date: string): Workout | undefined {
+  return workouts
+    .filter((w) => w.date === date)
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+}
+
 const initialData = () => ({
   workouts: [] as Workout[],
   schedule: DEFAULT_SCHEDULE.map((day) => ({ ...day, exerciseIds: [] })),
@@ -331,6 +380,7 @@ const initialData = () => ({
   goals: { ...DEFAULT_FITNESS_GOALS, nutrition: { ...DEFAULT_FITNESS_GOALS.nutrition } },
   foodEntries: [] as FoodEntry[],
   planUpdatedAt: 0,
+  workoutClipboard: null as WorkoutClipboard | null,
 });
 
 export const useFitnessStore = create<FitnessStoreState>()(
@@ -344,9 +394,7 @@ export const useFitnessStore = create<FitnessStoreState>()(
       setUnits: (units) => set({ units }),
 
       ensureWorkout: (date, focus = null) => {
-        const existing = get()
-          .workouts.filter((w) => w.date === date)
-          .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        const existing = latestWorkoutForDate(get().workouts, date);
         if (existing) {
           if (focus && !existing.focus) get().updateWorkout(existing.id, { focus });
           return existing.id;
@@ -421,6 +469,101 @@ export const useFitnessStore = create<FitnessStoreState>()(
             sets: e.sets.filter((_, i) => i !== index),
           })),
         })),
+      copyWorkoutDay: (date, fallbackFocus = null) => {
+        const workout = latestWorkoutForDate(get().workouts, date);
+        if (!workout || workout.entries.length === 0) return null;
+        const focus =
+          workout.focus ??
+          (fallbackFocus && isFocusArea(fallbackFocus) && fallbackFocus !== "rest"
+            ? fallbackFocus
+            : null);
+        const clipboard: WorkoutClipboard = {
+          focus,
+          entries: workout.entries.map((entry) => ({
+            exerciseId: entry.exerciseId,
+            name: entry.name,
+            sets: entry.sets.map((s) => ({ reps: s.reps, weightKg: s.weightKg })),
+          })),
+          copiedAt: Date.now(),
+        };
+        set({ workoutClipboard: clipboard });
+        return clipboard;
+      },
+      pasteWorkoutDay: (date) => {
+        const clipboard = get().workoutClipboard;
+        if (!isDateKey(date) || !clipboard || clipboard.entries.length === 0) {
+          return { added: 0, skipped: 0, workoutId: null };
+        }
+        const existing = latestWorkoutForDate(get().workouts, date);
+        const now = Date.now();
+        if (!existing) {
+          const id = crypto.randomUUID();
+          const seen = new Set<string>();
+          const entries: WorkoutEntry[] = [];
+          let skipped = 0;
+          for (const item of clipboard.entries) {
+            if (seen.has(item.exerciseId) || entries.length >= MAX_ENTRIES_PER_WORKOUT) {
+              skipped += 1;
+              continue;
+            }
+            seen.add(item.exerciseId);
+            entries.push({
+              id: crypto.randomUUID(),
+              exerciseId: item.exerciseId,
+              name: item.name,
+              sets: item.sets.map((s) => ({ reps: s.reps, weightKg: s.weightKg })),
+            });
+          }
+          set((s) => ({
+            workouts: [
+              ...s.workouts,
+              {
+                id,
+                date,
+                focus: clipboard.focus,
+                entries,
+                notes: "",
+                createdAt: now,
+                updatedAt: now,
+              },
+            ],
+          }));
+          return { added: entries.length, skipped, workoutId: id };
+        }
+
+        const existingIds = new Set(existing.entries.map((e) => e.exerciseId));
+        const toAdd: WorkoutEntry[] = [];
+        let skipped = 0;
+        for (const item of clipboard.entries) {
+          if (
+            existingIds.has(item.exerciseId) ||
+            existing.entries.length + toAdd.length >= MAX_ENTRIES_PER_WORKOUT
+          ) {
+            skipped += 1;
+            continue;
+          }
+          existingIds.add(item.exerciseId);
+          toAdd.push({
+            id: crypto.randomUUID(),
+            exerciseId: item.exerciseId,
+            name: item.name,
+            sets: item.sets.map((s) => ({ reps: s.reps, weightKg: s.weightKg })),
+          });
+        }
+        const nextFocus = existing.focus ?? clipboard.focus;
+        if (toAdd.length === 0 && nextFocus === existing.focus) {
+          return { added: 0, skipped, workoutId: existing.id };
+        }
+        set((s) => ({
+          workouts: mapWorkout(s.workouts, existing.id, (w) => ({
+            ...w,
+            focus: nextFocus,
+            entries: toAdd.length > 0 ? [...w.entries, ...toAdd] : w.entries,
+          })),
+        }));
+        return { added: toAdd.length, skipped, workoutId: existing.id };
+      },
+      clearWorkoutClipboard: () => set({ workoutClipboard: null }),
 
       setScheduleDay: (index, patch) => {
         if (index < 0 || index > 6) return;
@@ -546,6 +689,7 @@ export const useFitnessStore = create<FitnessStoreState>()(
         goals: state.goals,
         foodEntries: state.foodEntries,
         planUpdatedAt: state.planUpdatedAt,
+        workoutClipboard: state.workoutClipboard,
       }),
       migrate: (persisted) => persisted as FitnessStoreState,
       merge: (persisted, current) => {
@@ -561,6 +705,7 @@ export const useFitnessStore = create<FitnessStoreState>()(
           goals: sanitizeGoals(p.goals),
           foodEntries: sanitizeList(p.foodEntries, sanitizeFoodEntry),
           planUpdatedAt: typeof p.planUpdatedAt === "number" ? p.planUpdatedAt : 0,
+          workoutClipboard: sanitizeWorkoutClipboard(p.workoutClipboard),
         };
       },
     }

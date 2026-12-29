@@ -1,6 +1,17 @@
 import { useMemo, useState } from "react";
-import { CaretLeft, CaretRight, Trash, X } from "@phosphor-icons/react";
+import { CaretLeft, CaretRight, DotsThree, Trash, X } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { SearchInput } from "@/components/ui/search-input";
 import { cn } from "@/lib/utils";
 import { exerciseImageUrl } from "@/shared/fitness";
@@ -28,11 +39,82 @@ import {
   Section,
   Sidebar,
   SidebarSection,
-  SmallSelect,
 } from "./FitnessUi";
 
 const ICON_BUTTON_CLASS =
   "inline-flex size-6 items-center justify-center rounded hover:bg-black/10 disabled:opacity-40 dark:hover:bg-white/15";
+const MENU_ITEM_CLASS =
+  "text-md h-6 px-3 active:bg-os-selection-bg active:text-os-selection-text min-w-[140px] flex items-center gap-2";
+
+function WorkoutDayMenu({
+  focus,
+  canCopy,
+  canPaste,
+  onSelectFocus,
+  onCopy,
+  onPaste,
+  t,
+}: {
+  focus: FocusArea;
+  canCopy: boolean;
+  canPaste: boolean;
+  onSelectFocus: (focus: FocusArea) => void;
+  onCopy: () => void;
+  onPaste: () => void;
+  t: FitnessLogic["t"];
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            ICON_BUTTON_CLASS,
+            "shrink-0 data-[state=open]:bg-black/10 dark:data-[state=open]:bg-white/15"
+          )}
+          aria-label={t("apps.fitness.workouts.moreActions")}
+          title={t("apps.fitness.workouts.moreActions")}
+        >
+          <DotsThree size={16} weight="bold" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={4} className="px-0">
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger className={MENU_ITEM_CLASS}>
+            <span>{t("apps.fitness.workouts.type")}</span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="px-0">
+            {FOCUS_AREAS.map((option) => (
+              <DropdownMenuCheckboxItem
+                key={option}
+                checked={focus === option}
+                onSelect={() => onSelectFocus(option)}
+                className="text-md h-6 min-w-[140px]"
+              >
+                {t(`apps.fitness.focus.${option}`)}
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={!canCopy}
+          onSelect={onCopy}
+          className={MENU_ITEM_CLASS}
+        >
+          {t("apps.fitness.workouts.copyExercises")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={!canPaste}
+          onSelect={onPaste}
+          className={MENU_ITEM_CLASS}
+        >
+          {t("apps.fitness.workouts.paste")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 function ExerciseThumb({ path }: { path: string | undefined }) {
   const [failed, setFailed] = useState(false);
@@ -261,20 +343,20 @@ export function FitnessWorkoutsView({ l }: { l: FitnessLogic; isMobileLayout: bo
     <div className="flex size-full min-h-0 flex-col">
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-3 p-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            className={ICON_BUTTON_CLASS}
+            className={cn(ICON_BUTTON_CLASS, "shrink-0")}
             onClick={() => setWorkoutDate(addDays(workoutDate, -1))}
             aria-label={t("apps.fitness.common.previousDay")}
             title={t("apps.fitness.common.previousDay")}
           >
             <CaretLeft size={14} />
           </button>
-          <h2 className="min-w-0 text-[14px] font-bold">{formatLongDate(workoutDate, locale)}</h2>
+          <h2 className="min-w-0 truncate text-[14px] font-bold">{formatLongDate(workoutDate, locale)}</h2>
           <button
             type="button"
-            className={ICON_BUTTON_CLASS}
+            className={cn(ICON_BUTTON_CLASS, "shrink-0")}
             onClick={() => setWorkoutDate(addDays(workoutDate, 1))}
             aria-label={t("apps.fitness.common.nextDay")}
             title={t("apps.fitness.common.nextDay")}
@@ -282,20 +364,22 @@ export function FitnessWorkoutsView({ l }: { l: FitnessLogic; isMobileLayout: bo
             <CaretRight size={14} />
           </button>
           {workoutDate !== l.todayKey ? (
-            <button type="button" className={FITNESS_CHIP_CLASS} onClick={() => setWorkoutDate(l.todayKey)}>
+            <button type="button" className={cn(FITNESS_CHIP_CLASS, "shrink-0")} onClick={() => setWorkoutDate(l.todayKey)}>
               {t("apps.fitness.common.today")}
             </button>
           ) : null}
           <div className="flex-1" />
-          <SmallSelect
-            label={t("apps.fitness.workouts.focus")}
-            value={focus}
-            className="w-[120px]"
-            onChange={(value) => {
+          <WorkoutDayMenu
+            focus={focus}
+            canCopy={l.canCopyWorkoutDay}
+            canPaste={l.canPasteWorkoutDay}
+            onSelectFocus={(value) => {
               const id = store.ensureWorkout(workoutDate);
               store.updateWorkout(id, { focus: value });
             }}
-            options={FOCUS_AREAS.map((f) => ({ value: f, label: t(`apps.fitness.focus.${f}`) }))}
+            onCopy={() => l.copyWorkoutDay(workoutDate)}
+            onPaste={() => l.pasteWorkoutDay(workoutDate)}
+            t={t}
           />
         </div>
 

@@ -3,13 +3,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   getDesktopCapabilities,
   hasDesktopWindowChrome,
+  IOS_SHELL_ATTRIBUTE,
   isDesktop,
   isIosShell,
   resolveDesktopCapabilities,
 } from "../../../src/utils/platform";
 import { getMenubarWindowChromeLayout } from "../../../src/components/layout/menu-bar/menubarWindowChrome";
 import { getShortcutPlatform } from "../../../src/utils/shortcuts";
-import { getSupportedDesktopDownloadTarget } from "../../../src/utils/desktopDownload";
+import {
+  getSupportedDesktopDownloadTarget,
+  shouldOfferIosAppDownload,
+} from "../../../src/utils/desktopDownload";
 
 const ELECTRON_MAC_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) ryOS/1.0.5 Chrome/140.0.0.0 Electron/42.5.2 Safari/537.36";
@@ -123,13 +127,25 @@ describe("runtime bridge consumers", () => {
   let originalWindow: unknown;
   let originalBridge: unknown;
   let hadBridge = false;
+  let originalWebkit: unknown;
+  let hadWebkit = false; // pragma: allowlist secret
+  let originalMatchMedia: unknown;
+  let hadMatchMedia = false; // pragma: allowlist secret
+  let hadDocument = false; // pragma: allowlist secret
+  let originalDocument: unknown;
+  let hadIosShellAttr = false; // pragma: allowlist secret
   let originalNavigatorDescriptor: PropertyDescriptor | undefined;
 
-  function setUserAgent(userAgent: string, platform: string, maxTouchPoints: number) {
+  function setUserAgent(
+    userAgent: string,
+    platform: string,
+    maxTouchPoints: number,
+    extras: Record<string, unknown> = {}
+  ) {
     Object.defineProperty(globalThis, "navigator", {
       configurable: true,
       writable: true,
-      value: { userAgent, platform, maxTouchPoints },
+      value: { userAgent, platform, maxTouchPoints, ...extras },
     });
   }
 
@@ -146,6 +162,17 @@ describe("runtime bridge consumers", () => {
     const win = g.window as Record<string, unknown>;
     hadBridge = "ryosDesktop" in win;
     originalBridge = win.ryosDesktop;
+    hadWebkit = "webkit" in win;
+    originalWebkit = win.webkit;
+    hadMatchMedia = "matchMedia" in win;
+    originalMatchMedia = win.matchMedia;
+    hadDocument = "document" in g && g.document !== undefined;
+    originalDocument = g.document;
+    hadIosShellAttr =
+      hadDocument &&
+      Boolean(
+        (g.document as Document).documentElement?.hasAttribute(IOS_SHELL_ATTRIBUTE)
+      );
     originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(
       globalThis,
       "navigator"
@@ -158,6 +185,26 @@ describe("runtime bridge consumers", () => {
       win.ryosDesktop = originalBridge;
     } else {
       delete win.ryosDesktop;
+    }
+    if (hadWebkit) {
+      win.webkit = originalWebkit;
+    } else {
+      delete win.webkit;
+    }
+    if (hadMatchMedia) {
+      win.matchMedia = originalMatchMedia;
+    } else {
+      delete win.matchMedia;
+    }
+    if (hadDocument) {
+      g.document = originalDocument;
+      if (!hadIosShellAttr) {
+        (g.document as Document).documentElement?.removeAttribute(
+          IOS_SHELL_ATTRIBUTE
+        );
+      }
+    } else {
+      delete g.document;
     }
     if (!hadWindow) {
       if (originalWindow === undefined) {
@@ -211,5 +258,65 @@ describe("runtime bridge consumers", () => {
     expect(hasDesktopWindowChrome()).toBe(true);
     expect(getShortcutPlatform()).toBe("other");
     expect(getSupportedDesktopDownloadTarget()?.platform).toBe("windows");
+    expect(shouldOfferIosAppDownload()).toBe(false); // pragma: allowlist secret
+  });
+
+  test("iOS native shell and standalone modes suppress the iOS browser download prompt", () => {
+    const iosSafariUa =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+    const win = g.window as Record<string, unknown>;
+    delete win.ryosDesktop;
+    delete win.webkit;
+
+    // Plain iOS Safari offers the iOS app and not the desktop app
+    setUserAgent(iosSafariUa, "iPhone", 5);
+    expect(shouldOfferIosAppDownload()).toBe(true);
+    expect(getSupportedDesktopDownloadTarget()).toBeNull();
+
+    // Native iOS app bridge (`window.ryosDesktop.platform === "ios"`)
+    setBridge({ platform: "ios" });
+    expect(shouldOfferIosAppDownload()).toBe(false); // pragma: allowlist secret
+    expect(getSupportedDesktopDownloadTarget()).toBeNull();
+    delete win.ryosDesktop;
+
+    // WKWebView `ryosBridge` message handler even without `window.ryosDesktop`
+    win.webkit = { messageHandlers: { ryosBridge: {} } };
+    expect(shouldOfferIosAppDownload()).toBe(false); // pragma: allowlist secret
+    delete win.webkit;
+
+    // `<html data-ios-shell>` marker attribute
+    g.document = {
+      documentElement: {
+        hasAttribute: (attr: string) => attr === IOS_SHELL_ATTRIBUTE,
+        removeAttribute: () => {},
+      },
+    };
+    expect(shouldOfferIosAppDownload()).toBe(false); // pragma: allowlist secret
+    delete g.document;
+
+    // iOS Safari standalone PWA (`navigator.standalone === true`)
+    setUserAgent(iosSafariUa, "iPhone", 5, { standalone: true });
+    expect(shouldOfferIosAppDownload()).toBe(false); // pragma: allowlist secret
+
+    // Standard `display-mode: standalone` media query
+    setUserAgent(iosSafariUa, "iPhone", 5);
+    win.matchMedia = (query: string) => ({
+      matches: query === "(display-mode: standalone)",
+    });
+    expect(shouldOfferIosAppDownload()).toBe(false); // pragma: allowlist secret
+  });
+
+  test("iPadOS desktop-mode Safari offers the iOS app and suppresses desktop download", () => {
+    const win = g.window as Record<string, unknown>;
+    delete win.ryosDesktop;
+    delete win.webkit;
+    setUserAgent(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+      "MacIntel",
+      5
+    );
+
+    expect(shouldOfferIosAppDownload()).toBe(true);
+    expect(getSupportedDesktopDownloadTarget()).toBeNull();
   });
 });

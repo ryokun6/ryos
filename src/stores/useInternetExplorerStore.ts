@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { useStoreShallow } from "./helpers";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import { abortableFetch } from "@/utils/abortableFetch";
 
 // Define types
@@ -111,6 +111,14 @@ export const DEFAULT_TIMELINE: { [year: string]: string } = {
     "Omniverse civilization. Plastic physics. Infinite realms. Boundless cognition.",
 };
 
+const LAKE_DEFAULT_FAVORITE: Favorite = {
+  title: "日月潭",
+  url: "https://lake.ryo.lu",
+  favicon: "https://www.google.com/s2/favicons?domain=lake.ryo.lu&sz=32",
+  year: "current",
+  isDirectory: false, // pragma: allowlist secret
+};
+
 export const DEFAULT_FAVORITES: Favorite[] = [
   {
     title: "Apple",
@@ -133,6 +141,7 @@ export const DEFAULT_FAVORITES: Favorite[] = [
     year: "current",
     isDirectory: false,
   },
+  LAKE_DEFAULT_FAVORITE,
   {
     title: "Friends",
     isDirectory: true, // Mark as directory
@@ -341,7 +350,93 @@ export const DEFAULT_FAVORITES: Favorite[] = [
 ];
 
 // Define the current version for the store
-const CURRENT_IE_STORE_VERSION = 6;
+export const CURRENT_IE_STORE_VERSION = 7;
+
+const normalizeFavoriteUrl = (url?: string): string | null => {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(
+      trimmed.includes("://") ? trimmed : `https://${trimmed}`
+    );
+    const hostname = parsed.hostname.toLowerCase();
+    const port = parsed.port ? `:${parsed.port}` : "";
+    const pathname = parsed.pathname.replace(/\/+$/, "");
+    return `${hostname}${port}${pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
+};
+
+const hasFavoriteWithNormalizedUrl = (
+  favorites: Favorite[],
+  targetNormalizedUrl: string
+): boolean =>
+  favorites.some(
+    (favorite) =>
+      normalizeFavoriteUrl(favorite.url) === targetNormalizedUrl ||
+      (Array.isArray(favorite.children) &&
+        hasFavoriteWithNormalizedUrl(favorite.children, targetNormalizedUrl))
+  );
+
+export const ensureLakeDefaultFavorite = (favorites: Favorite[]): Favorite[] => {
+  if (favorites.length === 0) return favorites;
+  if (hasFavoriteWithNormalizedUrl(favorites, "lake.ryo.lu")) return favorites;
+
+  const next = [...favorites];
+  const lakeEntry: Favorite = { ...LAKE_DEFAULT_FAVORITE };
+
+  const ryosDocsIndex = next.findIndex(
+    (fav) =>
+      !fav.isDirectory &&
+      (normalizeFavoriteUrl(fav.url) === "os.ryo.lu/docs" ||
+        fav.title === "ryOS Docs")
+  );
+  if (ryosDocsIndex >= 0) {
+    next.splice(ryosDocsIndex + 1, 0, lakeEntry);
+    return next;
+  }
+
+  const ryoIndex = next.findIndex(
+    (fav) =>
+      !fav.isDirectory &&
+      (normalizeFavoriteUrl(fav.url) === "ryo.lu" || fav.title === "Ryo")
+  );
+  if (ryoIndex >= 0) {
+    next.splice(ryoIndex + 1, 0, lakeEntry);
+    return next;
+  }
+
+  const firstFolderIndex = next.findIndex((fav) =>
+    Boolean(fav.isDirectory || fav.children?.length)
+  );
+  if (firstFolderIndex >= 0) {
+    next.splice(firstFolderIndex, 0, lakeEntry);
+    return next;
+  }
+
+  next.push(lakeEntry);
+  return next;
+};
+
+export const migrateInternetExplorerPersistedState = (
+  persistedState: unknown,
+  version: number
+): Partial<InternetExplorerStore> => {
+  if (!persistedState || typeof persistedState !== "object") {
+    return {};
+  }
+  const state = { ...(persistedState as Record<string, unknown>) };
+
+  if (version < 7) {
+    state.favorites = Array.isArray(state.favorites)
+      ? ensureLakeDefaultFavorite(state.favorites as Favorite[])
+      : DEFAULT_FAVORITES;
+  }
+
+  return state as Partial<InternetExplorerStore>;
+};
 
 // Helper function to classify year into navigation mode
 function classifyYear(year: string): NavigationMode {
@@ -899,6 +994,12 @@ export const useInternetExplorerStore = create<InternetExplorerStore>()(
     {
       name: "ryos:internet-explorer",
       version: CURRENT_IE_STORE_VERSION,
+      storage: createJSONStorage(() => localStorage),
+      migrate: (persistedState, version) =>
+        migrateInternetExplorerPersistedState(
+          persistedState,
+          version
+        ) as InternetExplorerStore,
       partialize: (state) => ({
         url: state.url,
         year: state.year,

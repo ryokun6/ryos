@@ -15,6 +15,11 @@ export interface WindowFrameTitleBarProps {
   isForeground: boolean;
   isNoTitlebar: boolean;
   disableTitlebarAutoHide: boolean;
+  titleBarAppearance?: {
+    background?: string;
+    textColor?: string;
+    textShadow?: string;
+  };
   effectiveTransparentBackground: boolean;
   isBrushedMetal: boolean;
   isGlassSurface: boolean;
@@ -48,6 +53,7 @@ export function WindowFrameTitleBar({
   isForeground,
   isNoTitlebar,
   disableTitlebarAutoHide,
+  titleBarAppearance,
   effectiveTransparentBackground,
   isBrushedMetal,
   isGlassSurface,
@@ -223,10 +229,12 @@ export function WindowFrameTitleBar({
           )}
           style={{
             borderRadius: isNoTitlebar ? "8px 8px 0px 0px" : "8px 8px 0px 0px",
-            // For notitlebar: gradient background for visibility, opacity based on hover
+            // For notitlebar: gradient background for visibility (unless overridden), opacity based on hover
             ...(isNoTitlebar
               ? {
-                  background: "linear-gradient(180deg, rgba(0, 0, 0, 0.2) 0%, rgba(0, 0, 0, 0) 100%)",
+                  background:
+                    titleBarAppearance?.background ??
+                    "linear-gradient(180deg, rgba(0, 0, 0, 0.2) 0%, rgba(0, 0, 0, 0) 100%)",
                   borderBottom: "none",
                   opacity: isTitlebarHovered ? 1 : 0,
                 }
@@ -320,14 +328,17 @@ export function WindowFrameTitleBar({
             className={cn(
               "select-none absolute left-1/2 -translate-x-1/2 px-2 py-0 h-full flex items-center justify-center whitespace-nowrap overflow-hidden text-ellipsis max-w-[calc(100%-140px)] text-[13px] pointer-events-none",
               isNoTitlebar
-                ? "text-white"
+                ? !titleBarAppearance?.textColor && "text-white"
                 : isForeground
                 ? "text-os-titlebar-active-text"
                 : "text-os-titlebar-inactive-text"
             )}
             style={{
+              ...(isNoTitlebar && titleBarAppearance?.textColor
+                ? { color: titleBarAppearance.textColor }
+                : undefined),
               textShadow: isNoTitlebar
-                ? "0 1px 3px rgba(0, 0, 0, 0.8)"
+                ? (titleBarAppearance?.textShadow ?? "0 1px 3px rgba(0, 0, 0, 0.8)")
                 : isBrushedMetal && isForeground
                 ? "0 1px 0 rgba(255, 255, 255, 0.5)"
                 : isForeground
