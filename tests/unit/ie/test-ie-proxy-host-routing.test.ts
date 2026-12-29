@@ -8,6 +8,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import * as actualRedis from "../../../api/_utils/redis.js";
+import * as actualSsrf from "../../../api/_utils/_ssrf.js";
 import { FakeRedis } from "../../helpers/fake-redis";
 import * as RateLimit from "../../../api/_utils/_rate-limit.js";
 import handler from "../../../api/iframe-check.js";
@@ -25,8 +26,18 @@ mock.module("../../../api/_utils/redis.js", () => ({
   createRedis: () => new FakeRedis(),
 }));
 
+const realSsrf = { ...actualSsrf };
+mock.module("../../../api/_utils/_ssrf.js", () => ({
+  ...realSsrf,
+  validatePublicUrl: async (rawUrl: string) =>
+    rawUrl === "https://example.com/"
+      ? new URL(rawUrl)
+      : realSsrf.validatePublicUrl(rawUrl),
+}));
+
 afterAll(() => {
   mock.module("../../../api/_utils/redis.js", () => realRedis);
+  mock.module("../../../api/_utils/_ssrf.js", () => realSsrf);
 });
 
 const ENV_KEYS = [

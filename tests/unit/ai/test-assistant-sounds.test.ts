@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   AssistantSoundPlayer,
   canPlayAssistantSounds,
@@ -40,6 +40,11 @@ describe("assistant sound mapping", () => {
 });
 
 describe("assistant sound playback gates", () => {
+  beforeEach(() => {
+    resetAssistantSoundStateForTests();
+    useAudioSettingsStore.setState({ uiSoundsEnabled: true });
+  });
+
   afterEach(() => {
     resetAssistantSoundStateForTests();
     useAudioSettingsStore.setState({ uiSoundsEnabled: true });

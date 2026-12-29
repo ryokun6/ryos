@@ -194,6 +194,7 @@ describe("journal page title", () => {
     });
     container.remove();
     useJournalStore.setState({ journal: createInitialJournalState(), notice: null });
+    useAudioSettingsStore.setState({ uiSoundsEnabled: true });
   });
 });
 

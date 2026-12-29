@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { sanitizeEpubSectionDocument } from "../../../src/apps/books/utils/booksContentSanitizer";
+import { installHappyDom, uninstallHappyDom } from "../../helpers/register-happy-dom";
+
+let installedHappyDom = false; // pragma: allowlist secret
 
 beforeAll(() => {
   if (typeof document === "undefined") {
-    GlobalRegistrator.register();
+    installedHappyDom = installHappyDom();
   }
 });
 
-afterAll(() => {
-  if (GlobalRegistrator.isRegistered) {
-    GlobalRegistrator.unregister();
-  }
+afterAll(async () => {
+  await uninstallHappyDom(installedHappyDom);
 });
 
 function createSectionDocument(bodyHtml: string, headHtml = ""): Document {
