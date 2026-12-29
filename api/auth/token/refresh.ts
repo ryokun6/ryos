@@ -9,6 +9,7 @@ import {
   storeToken,
   deleteToken,
   storeLastValidToken,
+  deleteLastValidToken,
   validateAuth,
   isUserBanned,
   TOKEN_GRACE_PERIOD,
@@ -104,11 +105,27 @@ export default apiHandler<RefreshRequest>(
       return;
     }
 
-    // Store old token for grace period
-    await storeLastValidToken(redis, username, oldToken, Date.now(), TOKEN_GRACE_PERIOD);
-
-    // Delete old token
-    await deleteToken(redis, oldToken, username);
+    if (validationResult.expired) {
+      // Grace-period tokens are strictly single-use and must never re-extend
+      // the grace window.
+      const consumed = await deleteLastValidToken(redis, username, oldToken);
+      if (!consumed) {
+        logger.warn("Grace-period token already consumed", { username });
+        logger.response(401, Date.now() - startTime);
+        res.status(401).json({ error: "Invalid authentication token" });
+        return;
+      }
+    } else {
+      // Rotating an active token: store it once for the grace window and delete active key.
+      await storeLastValidToken(
+        redis,
+        username,
+        oldToken,
+        Date.now(),
+        TOKEN_GRACE_PERIOD
+      );
+      await deleteToken(redis, oldToken, username);
+    }
 
     // Generate new token
     const newToken = generateAuthToken();

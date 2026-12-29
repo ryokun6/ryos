@@ -162,6 +162,10 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  const { useAudioSettingsStore } = await import(
+    "../../../src/stores/useAudioSettingsStore"
+  );
+  useAudioSettingsStore.setState({ uiSoundsEnabled: true });
   if (originalActEnvironment) {
     Object.defineProperty(
       globalThis,

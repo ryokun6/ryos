@@ -11,25 +11,47 @@
  * `allow-scripts` + `allow-same-origin` would let a malicious EPUB run
  * publisher JavaScript with full access to the ryOS origin (localStorage,
  * auth token), so every section document is sanitized here BEFORE epub.js
- * serializes it into the iframe: script elements, nested browsing contexts,
- * inline event handlers, and scriptable URL schemes (`javascript:`,
- * `vbscript:`, non-raster-image `data:`) are all removed.
+ * serializes it into the iframe: active elements, SMIL animation elements,
+ * `<meta>`/`<base>`, inline event handlers, namespace-prefixed URL attributes
+ * (e.g. `xmlns:x="http://www.w3.org/1999/xlink" x:href="javascript:..."`), and
+ * scriptable URL schemes are all removed, and a strict `script-src 'none'` CSP
+ * meta tag is injected as defense in depth.
  */
 
-/** Elements that execute script or host nested browsing contexts / plugins. */
-const FORBIDDEN_ELEMENT_SELECTOR =
-  "script, iframe, frame, object, embed, applet, portal";
+const FORBIDDEN_TAG_LOCAL_NAMES = new Set([
+  "script",
+  "iframe",
+  "frame",
+  "frameset",
+  "object",
+  "embed",
+  "applet",
+  "portal",
+  "base",
+  "meta",
+  "animate",
+  "animatetransform",
+  "animatemotion",
+  "set",
+  "foreignobject",
+]);
 
-/** URL-valued attributes that could carry a `javascript:` payload. */
-const URL_ATTRIBUTES = [
+const URL_ATTRIBUTE_LOCAL_NAMES = new Set([
   "href",
   "src",
-  "xlink:href",
   "action",
   "formaction",
   "data",
   "poster",
-];
+  "background",
+  "cite",
+  "longdesc",
+  "usemap",
+]);
+
+const FORBIDDEN_ATTRIBUTE_LOCAL_NAMES = new Set(["srcdoc"]);
+
+const EPUB_CSP_CONTENT = "script-src 'none'; object-src 'none'; base-uri 'none';";
 
 function hasBlockedUrlScheme(value: string | null): boolean {
   if (!value) return false;
@@ -55,6 +77,40 @@ function hasBlockedUrlScheme(value: string | null): boolean {
   return false;
 }
 
+function hasUnsafeStyle(value: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  const normalized = value.replace(/[\u0000-\u0020]/g, "").toLowerCase();
+  return (
+    normalized.includes("javascript:") ||
+    normalized.includes("vbscript:") ||
+    normalized.includes("expression(") ||
+    normalized.includes("@import")
+  );
+}
+
+function injectNoScriptCspMeta(document: Document): void {
+  const htmlNs = "http://www.w3.org/1999/xhtml";
+  const createEl = (tag: string): Element => {
+    if (document.documentElement?.namespaceURI === htmlNs && document.createElementNS) {
+      return document.createElementNS(htmlNs, tag);
+    }
+    return document.createElement(tag);
+  };
+
+  let head: Element | null =
+    document.head ?? document.getElementsByTagName("head")[0] ?? null;
+  if (!head && document.documentElement) {
+    head = createEl("head");
+    document.documentElement.insertBefore(head, document.documentElement.firstChild);
+  }
+  if (!head) return;
+
+  const meta = createEl("meta");
+  meta.setAttribute("http-equiv", "Content-Security-Policy");
+  meta.setAttribute("content", EPUB_CSP_CONTENT);
+  head.insertBefore(meta, head.firstChild);
+}
+
 /**
  * Strip active content from an EPUB section document in place. Returns the
  * number of removed/neutralized nodes and attributes (0 = document was clean).
@@ -62,30 +118,60 @@ function hasBlockedUrlScheme(value: string | null): boolean {
 export function sanitizeEpubSectionDocument(document: Document): number {
   let removedCount = 0;
 
-  // Type selectors match by local name regardless of namespace, so this also
-  // covers SVG <script> elements.
-  document.querySelectorAll(FORBIDDEN_ELEMENT_SELECTOR).forEach((element) => {
-    element.remove();
-    removedCount += 1;
-  });
+  // Walk all elements and match by localName so XML/SVG/XHTML namespace
+  // prefixes (e.g. <svg:script>, <s:set>) cannot evade tag filtering.
+  const allElements = Array.from(document.getElementsByTagName("*"));
+  for (const element of allElements) {
+    const localName = (element.localName || element.tagName).toLowerCase();
+    if (FORBIDDEN_TAG_LOCAL_NAMES.has(localName)) {
+      element.remove();
+      removedCount += 1;
+    }
+  }
 
-  document.querySelectorAll("*").forEach((element) => {
-    // Inline event handlers (onclick, onload, …).
+  for (const element of Array.from(document.getElementsByTagName("*"))) {
     for (const attr of Array.from(element.attributes)) {
-      if (attr.name.toLowerCase().startsWith("on")) {
+      const attrName = attr.name.toLowerCase();
+      const rawLocalName = (attr.localName || attr.name).toLowerCase();
+      const colonIdx = rawLocalName.lastIndexOf(":");
+      const attrLocalName =
+        colonIdx >= 0 ? rawLocalName.slice(colonIdx + 1) : rawLocalName;
+      const removeAttr = () => {
+        if (attr.namespaceURI && typeof element.removeAttributeNS === "function") {
+          element.removeAttributeNS(attr.namespaceURI, attr.localName);
+        }
         element.removeAttribute(attr.name);
         removedCount += 1;
-      }
-    }
+      };
 
-    // javascript:/vbscript:/scriptable-data: URLs on links, images, forms, …
-    for (const attrName of URL_ATTRIBUTES) {
-      if (hasBlockedUrlScheme(element.getAttribute(attrName))) {
-        element.removeAttribute(attrName);
-        removedCount += 1;
+      // Inline event handlers (onclick, onload, …) regardless of prefix.
+      if (attrLocalName.startsWith("on") || attrName.startsWith("on")) {
+        removeAttr();
+        continue;
+      }
+
+      if (FORBIDDEN_ATTRIBUTE_LOCAL_NAMES.has(attrLocalName)) {
+        removeAttr();
+        continue;
+      }
+
+      // Check URL attributes by unprefixed localName so custom namespace
+      // prefixes (e.g. xmlns:x="http://www.w3.org/1999/xlink" x:href="javascript:...")
+      // are caught in both XML/XHTML and HTML parsing modes.
+      if (URL_ATTRIBUTE_LOCAL_NAMES.has(attrLocalName)) {
+        if (hasBlockedUrlScheme(attr.value)) {
+          removeAttr();
+          continue;
+        }
+      }
+
+      if (attrLocalName === "style" && hasUnsafeStyle(attr.value)) {
+        removeAttr();
       }
     }
-  });
+  }
+
+  injectNoScriptCspMeta(document);
 
   return removedCount;
 }

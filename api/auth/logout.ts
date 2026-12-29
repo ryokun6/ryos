@@ -5,7 +5,7 @@
  * Node.js runtime with terminal logging
  */
 
-import { deleteToken } from "../_utils/auth/index.js";
+import { deleteLastValidToken, deleteToken } from "../_utils/auth/index.js";
 import { apiHandler } from "../_utils/api-handler.js";
 import { buildClearAuthCookie } from "../_utils/_cookie.js";
 
@@ -20,6 +20,8 @@ export default apiHandler(
     const token = user?.token || "";
 
     await deleteToken(redis, token, username);
+    // Also revoke the grace-period token if it matches or if logging out a rotated session
+    await deleteLastValidToken(redis, username, token);
 
     res.setHeader("Set-Cookie", buildClearAuthCookie());
     logger.info("User logged out", { username });

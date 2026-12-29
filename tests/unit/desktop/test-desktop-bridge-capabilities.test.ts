@@ -14,6 +14,7 @@ import {
   getSupportedDesktopDownloadTarget,
   shouldOfferIosAppDownload,
 } from "../../../src/utils/desktopDownload";
+import { assignGlobal } from "../../helpers/assign-global";
 
 const ELECTRON_MAC_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) ryOS/1.0.5 Chrome/140.0.0.0 Electron/42.5.2 Safari/537.36";
@@ -124,7 +125,7 @@ describe("menubar window chrome layout", () => {
 describe("runtime bridge consumers", () => {
   const g = globalThis as Record<string, unknown>;
   let hadWindow = false;
-  let originalWindow: unknown;
+  let originalWindowDescriptor: PropertyDescriptor | undefined;
   let originalBridge: unknown;
   let hadBridge = false;
   let originalWebkit: unknown;
@@ -132,7 +133,7 @@ describe("runtime bridge consumers", () => {
   let originalMatchMedia: unknown;
   let hadMatchMedia = false; // pragma: allowlist secret
   let hadDocument = false; // pragma: allowlist secret
-  let originalDocument: unknown;
+  let originalDocumentDescriptor: PropertyDescriptor | undefined;
   let hadIosShellAttr = false; // pragma: allowlist secret
   let originalNavigatorDescriptor: PropertyDescriptor | undefined;
 
@@ -154,10 +155,10 @@ describe("runtime bridge consumers", () => {
   }
 
   beforeEach(() => {
+    originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
     hadWindow = "window" in g && g.window !== undefined;
-    originalWindow = g.window;
     if (!hadWindow) {
-      g.window = {};
+      assignGlobal("window", {});
     }
     const win = g.window as Record<string, unknown>;
     hadBridge = "ryosDesktop" in win;
@@ -166,8 +167,11 @@ describe("runtime bridge consumers", () => {
     originalWebkit = win.webkit;
     hadMatchMedia = "matchMedia" in win;
     originalMatchMedia = win.matchMedia;
+    originalDocumentDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "document"
+    );
     hadDocument = "document" in g && g.document !== undefined;
-    originalDocument = g.document;
     hadIosShellAttr =
       hadDocument &&
       Boolean(
@@ -180,43 +184,45 @@ describe("runtime bridge consumers", () => {
   });
 
   afterEach(() => {
-    const win = g.window as Record<string, unknown>;
-    if (hadBridge) {
-      win.ryosDesktop = originalBridge;
-    } else {
-      delete win.ryosDesktop;
+    const win = g.window as Record<string, unknown> | undefined;
+    if (win) {
+      if (hadBridge) {
+        win.ryosDesktop = originalBridge;
+      } else {
+        delete win.ryosDesktop;
+      }
+      if (hadWebkit) {
+        win.webkit = originalWebkit;
+      } else {
+        delete win.webkit;
+      }
+      if (hadMatchMedia) {
+        win.matchMedia = originalMatchMedia;
+      } else {
+        delete win.matchMedia;
+      }
     }
-    if (hadWebkit) {
-      win.webkit = originalWebkit;
-    } else {
-      delete win.webkit;
-    }
-    if (hadMatchMedia) {
-      win.matchMedia = originalMatchMedia;
-    } else {
-      delete win.matchMedia;
-    }
-    if (hadDocument) {
-      g.document = originalDocument;
-      if (!hadIosShellAttr) {
+    if (originalDocumentDescriptor) {
+      Object.defineProperty(globalThis, "document", originalDocumentDescriptor);
+      if (hadDocument && !hadIosShellAttr) {
         (g.document as Document).documentElement?.removeAttribute(
           IOS_SHELL_ATTRIBUTE
         );
       }
     } else {
-      delete g.document;
+      Reflect.deleteProperty(globalThis, "document");
     }
     if (!hadWindow) {
-      if (originalWindow === undefined) {
-        delete g.window;
+      if (originalWindowDescriptor) {
+        Object.defineProperty(globalThis, "window", originalWindowDescriptor);
       } else {
-        g.window = originalWindow;
+        Reflect.deleteProperty(globalThis, "window");
       }
     }
     if (originalNavigatorDescriptor) {
       Object.defineProperty(globalThis, "navigator", originalNavigatorDescriptor);
     } else {
-      delete g.navigator;
+      Reflect.deleteProperty(globalThis, "navigator");
     }
   });
 
@@ -285,14 +291,14 @@ describe("runtime bridge consumers", () => {
     delete win.webkit;
 
     // `<html data-ios-shell>` marker attribute
-    g.document = {
+    assignGlobal("document", {
       documentElement: {
         hasAttribute: (attr: string) => attr === IOS_SHELL_ATTRIBUTE,
         removeAttribute: () => {},
       },
-    };
+    });
     expect(shouldOfferIosAppDownload()).toBe(false); // pragma: allowlist secret
-    delete g.document;
+    Reflect.deleteProperty(globalThis, "document");
 
     // iOS Safari standalone PWA (`navigator.standalone === true`)
     setUserAgent(iosSafariUa, "iPhone", 5, { standalone: true });

@@ -107,6 +107,23 @@ export async function setStoredUserRecord(
   );
 }
 
+/**
+ * Atomically create a user profile record only if no record exists yet (`SET NX`).
+ * Prevents concurrent registrations for the same username from overwriting each other.
+ */
+export async function createStoredUserRecordIfAbsent(
+  redis: Redis,
+  username: string,
+  record: StoredUserRecord
+): Promise<boolean> {
+  const result = await redis.set(
+    redisKeys.auth.userProfile(username.toLowerCase()),
+    JSON.stringify(record),
+    { nx: true }
+  );
+  return result === "OK" || result === true || result === 1;
+}
+
 export async function getStoredUserTimeZone(
   redis: Redis | undefined,
   username?: string | null

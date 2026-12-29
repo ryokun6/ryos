@@ -713,8 +713,10 @@ describe("Google Sign-In, Account Linking & Two-Way Sync API", () => {
       picture: null,
       scopes: ["openid", "email", "profile"],
     });
-    const linkCb = await fetchWithOrigin(
+    const linkCb = await fetchWithAuth(
       `${TEST_BASE_URL}/api/auth/google/callback?code=${encodeURIComponent(linkCode)}&state=${encodeURIComponent(linkState)}`,
+      syncUser,
+      token,
       { method: "GET", headers: makeRateLimitBypassHeaders() }
     );
     expect(extractCallbackPayload(await linkCb.text()).status).toBe("linked");
@@ -772,8 +774,10 @@ describe("Google Sign-In, Account Linking & Two-Way Sync API", () => {
       refreshToken,
       expiresIn: 1, // Force immediate token expiry so sync exercises refresh_token!
     });
-    const scopesCb = await fetchWithOrigin(
+    const scopesCb = await fetchWithAuth(
       `${TEST_BASE_URL}/api/auth/google/callback?code=${encodeURIComponent(scopesCode)}&state=${encodeURIComponent(scopesState)}`,
+      syncUser,
+      token,
       { method: "GET", headers: makeRateLimitBypassHeaders() }
     );
     const scopesPayload = extractCallbackPayload(await scopesCb.text());

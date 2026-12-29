@@ -20,6 +20,10 @@ import { deleteAIConversationKeys } from "../../ai/conversations/_helpers/store.
 import { deleteAllAIAttachments } from "../../ai/attachments/_helpers/store.js";
 import { deleteAllUserMemories } from "../_memory.js";
 import { removeAllUserPushDevices } from "../push-relay.js";
+import {
+  deleteStoredObject,
+  isStoredObjectWithinPath,
+} from "../storage.js";
 
 export interface PurgeAccountResult {
   /** Approximate number of Redis keys removed. */
@@ -53,13 +57,14 @@ export async function purgeUserAccount(
     await deleteUserEmailIndex(redis, record.email).catch(() => {});
   }
 
-  // Core auth records.
+  // Core auth records (including KOSync verifier).
   deletedCount += await redis
     .del(
       redisKeys.auth.userProfile(normalized),
       redisKeys.auth.userPassword(normalized),
       redisKeys.auth.emailVerify(normalized),
-      redisKeys.auth.passwordReset(normalized)
+      redisKeys.auth.passwordReset(normalized),
+      redisKeys.integration.kosyncUserKey(normalized)
     )
     .catch(() => 0);
 
@@ -79,6 +84,43 @@ export async function purgeUserAccount(
 
   // APNs device rows.
   deletedCount += await removeAllUserPushDevices(redis, normalized).catch(() => 0);
+
+  // Delete underlying S3/R2 Sync v2 blobs before clearing the Redis registry,
+  // otherwise purged accounts leave orphaned private files in object storage.
+  try {
+    const rawBlobs = await redis.hgetall<Record<string, unknown>>(
+      redisKeys.sync.v2Blobs(normalized)
+    );
+    if (rawBlobs) {
+      const urls = new Set<string>();
+      const prefix = `sync/${normalized}/`;
+      for (const value of Object.values(rawBlobs)) {
+        try {
+          const parsed =
+            typeof value === "string"
+              ? (JSON.parse(value) as { url?: unknown })
+              : (value as { url?: unknown });
+          if (
+            typeof parsed?.url === "string" &&
+            isStoredObjectWithinPath(parsed.url, prefix)
+          ) {
+            urls.add(parsed.url);
+          }
+        } catch {
+          // Ignore malformed registry entries
+        }
+      }
+      const urlList = Array.from(urls);
+      const BATCH_SIZE = 10;
+      for (let i = 0; i < urlList.length; i += BATCH_SIZE) {
+        await Promise.allSettled(
+          urlList.slice(i, i + BATCH_SIZE).map((url) => deleteStoredObject(url))
+        );
+      }
+    }
+  } catch {
+    // Best-effort S3 cleanup
+  }
 
   // Sync data.
   deletedCount += await redis

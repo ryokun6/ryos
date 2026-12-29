@@ -272,6 +272,16 @@ function toS3StorageUrl(pathname: string): string {
   return `s3://${config.bucket}/${normalizePathname(pathname)}`;
 }
 
+function hasUnsafeObjectKey(key: string): boolean {
+  if (!key || key.includes("\\")) return true;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(key)) return true;
+  const segments = key.split("/");
+  return segments.some(
+    (segment) => segment === "" || segment === "." || segment === ".."
+  );
+}
+
 function parseS3StorageUrl(storageUrl: string): {
   bucket: string;
   key: string;
@@ -286,15 +296,18 @@ function parseS3StorageUrl(storageUrl: string): {
     throw new Error(`Invalid S3 storage URL: ${storageUrl}`);
   }
 
-  return {
-    bucket: withoutScheme.slice(0, separatorIndex),
-    key: withoutScheme.slice(separatorIndex + 1),
-  };
+  const bucket = withoutScheme.slice(0, separatorIndex);
+  const key = withoutScheme.slice(separatorIndex + 1);
+  if (hasUnsafeObjectKey(key)) {
+    throw new Error(`Unsafe S3 object key: ${storageUrl}`);
+  }
+
+  return { bucket, key };
 }
 
 /**
  * Check that an S3 storage URL points into this deployment's configured
- * bucket and under the requested object-key prefix.
+ * bucket and under the requested object-key prefix, with no traversal segments.
  */
 export function isStoredObjectWithinPath(
   storageUrl: string,
@@ -315,6 +328,51 @@ export function isStoredObjectWithinPath(
       bucket === config.bucket &&
       key.startsWith(normalizePathname(pathnamePrefix))
     );
+  } catch {
+    return false;
+  }
+}
+
+function parseConfiguredS3StorageUrl(storageUrl: string): {
+  bucket: string;
+  key: string;
+} {
+  const config = getS3Config();
+  if (!config) {
+    throw new Error("Missing object-storage configuration.");
+  }
+  const parsed = parseS3StorageUrl(storageUrl);
+  if (parsed.bucket !== config.bucket) {
+    throw new Error(`Refusing S3 access outside configured bucket: ${parsed.bucket}`);
+  }
+  return parsed;
+}
+
+/**
+ * Validate a sync `s3://` URL against a user-scoped key prefix and, by
+ * default, the configured S3 bucket. Callers that run without an S3 bucket
+ * (for example in-memory unit tests with a custom delete spy) can pass
+ * `requireConfiguredBucket: false` to validate only key safety and prefix.
+ */
+export function isSyncObjectUrlWithinPrefix(
+  storageUrl: string,
+  pathnamePrefix: string,
+  options: { requireConfiguredBucket?: boolean } = {},
+): boolean {
+  const { requireConfiguredBucket = true } = options;
+  if (!storageUrl.startsWith("s3://")) {
+    return false;
+  }
+
+  try {
+    const { bucket, key } = parseS3StorageUrl(storageUrl);
+    if (requireConfiguredBucket) {
+      const configuredBucket = process.env.S3_BUCKET?.trim();
+      if (!configuredBucket || bucket !== configuredBucket) {
+        return false;
+      }
+    }
+    return key.startsWith(normalizePathname(pathnamePrefix));
   } catch {
     return false;
   }
@@ -603,7 +661,7 @@ export async function headStoredObject(
 ): Promise<StorageObjectMetadata | null> {
   if (storageUrl.startsWith("s3://")) {
     try {
-      const { bucket, key } = parseS3StorageUrl(storageUrl);
+      const { bucket, key } = parseConfiguredS3StorageUrl(storageUrl);
       const result = await getS3Client().send(
         new HeadObjectCommand({
           Bucket: bucket,
@@ -630,7 +688,7 @@ export async function headStoredObject(
 
 export async function deleteStoredObject(storageUrl: string): Promise<void> {
   if (storageUrl.startsWith("s3://")) {
-    const { bucket, key } = parseS3StorageUrl(storageUrl);
+    const { bucket, key } = parseConfiguredS3StorageUrl(storageUrl);
     await getS3Client().send(
       new DeleteObjectCommand({
         Bucket: bucket,
@@ -649,7 +707,7 @@ export async function downloadStoredObject(
   storageUrl: string,
 ): Promise<Uint8Array> {
   if (storageUrl.startsWith("s3://")) {
-    const { bucket, key } = parseS3StorageUrl(storageUrl);
+    const { bucket, key } = parseConfiguredS3StorageUrl(storageUrl);
     const result = await getS3Client().send(
       new GetObjectCommand({
         Bucket: bucket,
@@ -674,7 +732,7 @@ export async function createSignedDownloadUrl(
     return storageUrl;
   }
 
-  const { bucket, key } = parseS3StorageUrl(storageUrl);
+  const { bucket, key } = parseConfiguredS3StorageUrl(storageUrl);
   return await getSignedUrl(
     getS3PresignClient(),
     new GetObjectCommand({

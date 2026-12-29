@@ -156,6 +156,7 @@ describe("journal page selection", () => {
     });
     container.remove();
     useJournalStore.setState({ journal: createInitialJournalState(), notice: null });
+    useAudioSettingsStore.setState({ uiSoundsEnabled: true });
     const { settleAllPersistWrites } = await import(
       "../../../src/utils/persistWriteQueue"
     );

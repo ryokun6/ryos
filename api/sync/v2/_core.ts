@@ -19,6 +19,7 @@
  */
 
 import type { Redis } from "../../_utils/redis.js";
+import { isSyncObjectUrlWithinPrefix } from "../../_utils/storage.js";
 import { COMMIT_SYNC_BATCH, LEASE_SYNC_BLOBS } from "./_atomic.js";
 import { triggerRealtimeEvent } from "../../_utils/realtime.js";
 import { getSyncChannelName } from "../../../src/shared/constants/realtime.js";
@@ -267,7 +268,13 @@ export async function applySyncOps(
       results.push({ k: key, accepted: true, seq: nextSeq });
 
       const blobRef = op.del ? null : getSyncBlobRef(op.v);
-      if (blobRef?.sha256) {
+      if (
+        blobRef?.sha256 &&
+        (!blobRef.url.startsWith("s3://") ||
+          isSyncObjectUrlWithinPrefix(blobRef.url, `sync/${username}/`, {
+            requireConfiguredBucket: false,
+          }))
+      ) {
         blobRegistry[blobRef.sha256] = JSON.stringify({
           url: blobRef.url,
           size: blobRef.size,

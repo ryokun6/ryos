@@ -22,6 +22,7 @@ import {
   STREAMING_ELEVENLABS_MODEL_ID,
   elevenLabsMimeType,
   generateElevenLabsSpeech,
+  isValidElevenLabsVoiceId,
   streamElevenLabsSpeech,
   type ElevenLabsOutputFormat,
   type ElevenLabsVoiceSettings,
@@ -273,6 +274,15 @@ export default apiHandler<SpeechRequest>(
         }
 
         const elevenlabsVoiceId = voice_id || DEFAULT_ELEVENLABS_VOICE_ID;
+        if (!isValidElevenLabsVoiceId(elevenlabsVoiceId)) {
+          logger.warn("Rejected invalid ElevenLabs voice_id", {
+            voice_id: elevenlabsVoiceId,
+            username,
+          });
+          logger.response(400, Date.now() - startTime);
+          res.status(400).json({ error: "Invalid voice_id" });
+          return;
+        }
         if (stream === true) {
           const outputFormat = output_format || DEFAULT_ELEVENLABS_OUTPUT_FORMAT;
           const audioStream = await streamElevenLabsSpeech({
@@ -358,16 +368,20 @@ export default apiHandler<SpeechRequest>(
       res.status(200).send(buffer);
     } catch (error: unknown) {
       logger.error("Speech API error", error);
-      const message =
+      const rawMessage =
         error instanceof Error ? error.message : "Failed to generate speech";
 
-      const status =
-        typeof message === "string" && message.includes("ElevenLabs API key not configured")
-          ? 503
-          : 500;
+      const isMissingKey = rawMessage.includes("ElevenLabs API key not configured");
+      const isInvalidVoice = rawMessage.includes("Invalid ElevenLabs voice_id");
+      const status = isMissingKey ? 503 : isInvalidVoice ? 400 : 500;
+      const clientMessage = isMissingKey
+        ? "ElevenLabs API key not configured"
+        : isInvalidVoice
+          ? "Invalid voice_id"
+          : "Failed to generate speech";
 
       logger.response(status, Date.now() - startTime);
-      res.status(status).json({ error: message });
+      res.status(status).json({ error: clientMessage });
     }
   }
 );

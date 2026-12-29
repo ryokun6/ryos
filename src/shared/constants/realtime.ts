@@ -13,6 +13,9 @@ export const SYNC_CHANNEL_PREFIX = "private-sync-";
 // for the user's server-owned Ryo/assistant threads, so it MUST be an
 // authorized channel.
 export const AI_CONVERSATION_CHANNEL_PREFIX = "private-ai-";
+// Per-user AirDrop transfer channel. Carries transfer metadata (sender,
+// filename, transferId), so it MUST be an authorized channel.
+export const AIRDROP_CHANNEL_PREFIX = "private-airdrop-";
 export const LISTEN_SESSION_CHANNEL_PREFIX = "listen-";
 export const GLOBAL_PRESENCE_CHANNEL = "presence-global";
 
@@ -67,6 +70,10 @@ export function getAIConversationRealtimeChannelName(
   return `${AI_CONVERSATION_CHANNEL_PREFIX}${sanitizeUsernameForRealtimeChannel(username)}`;
 }
 
+export function getAirDropChannelName(username: string): string {
+  return `${AIRDROP_CHANNEL_PREFIX}${sanitizeUsernameForRealtimeChannel(username)}`;
+}
+
 export function getListenSessionChannelName(sessionId: string): string {
   return `${LISTEN_SESSION_CHANNEL_PREFIX}${sessionId}`;
 }
@@ -116,6 +123,13 @@ export function classifyRealtimeChannel(
     return {
       kind: "user",
       target: name.slice(AI_CONVERSATION_CHANNEL_PREFIX.length),
+    };
+  }
+
+  if (name.startsWith(AIRDROP_CHANNEL_PREFIX)) {
+    return {
+      kind: "user",
+      target: name.slice(AIRDROP_CHANNEL_PREFIX.length),
     };
   }
 

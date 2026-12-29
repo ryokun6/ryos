@@ -12,6 +12,7 @@ import * as RateLimit from "../../_utils/_rate-limit.js";
 import { getClientIp } from "../../_utils/_rate-limit.js";
 import {
   isLoginLocked,
+  isUserBanned,
   recordLoginFailure,
   resetLoginFailures,
   PER_USER_LOCKOUT_SECONDS,
@@ -113,6 +114,14 @@ export default apiHandler(
       if (!valid) {
         await recordLoginFailure(redis, username);
         sendKosyncError(res, KosyncErrorCode.UNAUTHORIZED);
+        return;
+      }
+
+      if (isUserBanned(ryosUser)) {
+        res.status(403).json({
+          code: KosyncErrorCode.UNAUTHORIZED,
+          message: "This account has been banned.",
+        });
         return;
       }
 

@@ -2,7 +2,9 @@ import type { Redis } from "../../_utils/redis.js";
 import type { ApiRequest, ApiResponse } from "../../_utils/api-types.js";
 import { getHeader } from "../../_utils/request-helpers.js";
 import {
+  getStoredUserRecord,
   isLoginLocked,
+  isUserBanned,
   recordLoginFailure,
   resetLoginFailures,
   PER_USER_LOCKOUT_SECONDS,
@@ -154,7 +156,8 @@ export async function authorizeKosyncRequest(
     };
   }
 
-  const [stored, locked] = await Promise.all([
+  const [userRecord, stored, locked] = await Promise.all([
+    getStoredUserRecord(redis, username),
     getKosyncAuthKey(redis, username),
     isLoginLocked(redis, username),
   ]);
@@ -166,7 +169,7 @@ export async function authorizeKosyncRequest(
     };
   }
 
-  if (!stored) {
+  if (!userRecord || isUserBanned(userRecord) || !stored) {
     return { kind: "unauthorized" };
   }
 

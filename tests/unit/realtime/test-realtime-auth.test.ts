@@ -58,6 +58,9 @@ describe("authorizeRealtimeChannel", () => {
     expect(
       await authorizeRealtimeChannel("private-sync-ryo", "ryo")
     ).toBe(true);
+    expect(
+      await authorizeRealtimeChannel("private-airdrop-ryo", "ryo")
+    ).toBe(true);
 
     expect(
       await authorizeRealtimeChannel("private-chats-ryo", "mallory")
@@ -65,6 +68,12 @@ describe("authorizeRealtimeChannel", () => {
     expect(
       await authorizeRealtimeChannel("private-sync-ryo", "mallory")
     ).toBe(false);
+    expect(
+      await authorizeRealtimeChannel("private-airdrop-ryo", "mallory")
+    ).toBe(false);
+    expect(await authorizeRealtimeChannel("private-airdrop-ryo", null)).toBe(
+      false
+    );
     expect(await authorizeRealtimeChannel("private-chats-ryo", null)).toBe(
       false
     );

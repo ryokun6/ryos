@@ -2,8 +2,10 @@ import { apiHandler } from "../../_utils/api-handler.js";
 import {
   createSignedDownloadUrl,
   createStorageUploadDescriptor,
+  isSyncObjectUrlWithinPrefix,
 } from "../../_utils/storage.js";
 import type { BlobUploadResultItem } from "../../../src/shared/sync2/types.js";
+import * as RateLimit from "../../_utils/_rate-limit.js";
 import { makeKey } from "../../_utils/_rate-limit-key.js";
 import { lookupSyncBlobs } from "./_core.js";
 
@@ -29,19 +31,24 @@ function blobPath(username: string, sha256: string): string {
 
 /**
  * Only sign download URLs that point at the user's own sync objects
- * (v2 content-addressed blobs or legacy v1 per-item paths).
+ * (v2 content-addressed blobs or legacy v1 per-item paths) inside the
+ * deployment's configured S3 bucket with no path-traversal segments.
  */
-function isOwnSyncObjectUrl(url: string, username: string): boolean {
+export function isOwnSyncObjectUrl(url: string, username: string): boolean {
   const prefix = `sync/${username}/`;
   if (url.startsWith("s3://")) {
-    const withoutScheme = url.slice("s3://".length);
-    const slash = withoutScheme.indexOf("/");
-    if (slash === -1) return false;
-    return withoutScheme.slice(slash + 1).startsWith(prefix);
+    return isSyncObjectUrlWithinPrefix(url, prefix, {
+      requireConfiguredBucket: true,
+    });
   }
   if (url.startsWith("https://")) {
     try {
-      return new URL(url).pathname.includes(`/${prefix}`);
+      const pathname = new URL(url).pathname;
+      const segments = pathname.split("/").filter(Boolean);
+      if (segments.includes("..") || segments.includes(".")) {
+        return false;
+      }
+      return pathname.includes(`/${prefix}`);
     } catch {
       return false;
     }
@@ -74,11 +81,14 @@ export default apiHandler<PostBlobsBody>(
     }
 
     const rateLimitKey = makeKey(["rl", "sync2", "blobs", "user", username]);
-    const current = await redis.incr(rateLimitKey);
-    if (current === 1) {
-      await redis.expire(rateLimitKey, RATE_LIMIT_WINDOW);
-    }
-    if (current > RATE_LIMIT_MAX) {
+    const rl = await RateLimit.checkCounterLimit({
+      redis,
+      key: rateLimitKey,
+      windowSeconds: RATE_LIMIT_WINDOW,
+      limit: RATE_LIMIT_MAX,
+    });
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.resetSeconds));
       res.status(429).json({ error: "Too many blob requests. Please try again shortly." });
       return;
     }

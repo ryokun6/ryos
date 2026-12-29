@@ -73,15 +73,18 @@ export function AirDropListener() {
 
   const saveReceivedFile = useCallback(
     async (fileName: string, content: string, fileType?: string) => {
-      const filePath = `/Downloads/${fileName}`;
+      const safeFileName =
+        fileName.replace(/[/\\]+/g, "_").replace(/^\.+/, "") || "airdrop-file";
+      const filePath = `/Downloads/${safeFileName}`;
       const fileContent =
-        fileType === "image" ? decodeBase64ToBlob(content, fileName) : content;
+        fileType === "image" ? decodeBase64ToBlob(content, safeFileName) : content;
 
       await saveFile({
         path: filePath,
-        name: fileName,
+        name: safeFileName,
         content: fileContent,
         type: fileType === "html" ? "html" : undefined,
+        createdBy: "",
       });
 
       return filePath;

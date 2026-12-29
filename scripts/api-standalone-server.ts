@@ -1143,10 +1143,10 @@ async function bootstrap(): Promise<void> {
 
       const headers = buildHeaderMap(request, peerIp);
       const query = buildQueryMap(url);
+      // Dynamic route path parameters must always take precedence over client
+      // query parameters so URL routing and handler targets cannot diverge.
       for (const [key, value] of Object.entries(matched.params)) {
-        if (query[key] === undefined) {
-          query[key] = value;
-        }
+        query[key] = value;
       }
 
       standaloneDebug("Matched API route", {

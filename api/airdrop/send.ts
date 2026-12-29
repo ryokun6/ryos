@@ -1,10 +1,14 @@
 import { apiHandler } from "../_utils/api-handler.js";
 import { triggerRealtimeEvent } from "../_utils/realtime.js";
+import * as RateLimit from "../_utils/_rate-limit.js";
 import { AIRDROP_PRESENCE_TTL_SECONDS } from "./heartbeat.js";
 import { redisKeys } from "../../src/shared/redisKeys.js";
+import { getAirDropChannelName } from "../../src/shared/constants/realtime.js";
 
 const TRANSFER_TTL_SECONDS = 300;
 const MAX_CONTENT_SIZE = 2 * 1024 * 1024; // 2MB
+const AIRDROP_SEND_RL_LIMIT = 15;
+const AIRDROP_SEND_RL_WINDOW_SECONDS = 60;
 
 interface SendBody {
   recipient: string;
@@ -17,6 +21,18 @@ export default apiHandler<SendBody>(
   { methods: ["POST"], auth: "required", parseJsonBody: true },
   async ({ res, user, body, redis }) => {
     const senderUsername = user!.username;
+
+    const rl = await RateLimit.checkCounterLimit({
+      redis,
+      key: RateLimit.makeKey(["rl", "airdrop", "send", "user", senderUsername]),
+      windowSeconds: AIRDROP_SEND_RL_WINDOW_SECONDS,
+      limit: AIRDROP_SEND_RL_LIMIT,
+    });
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.resetSeconds));
+      res.status(429).json({ error: "Too many AirDrop transfers. Please wait a moment." });
+      return;
+    }
 
     if (!body?.recipient || !body?.fileName || !body?.content) {
       res.status(400).json({ error: "Missing required fields: recipient, fileName, content" });
@@ -56,7 +72,7 @@ export default apiHandler<SendBody>(
       ex: TRANSFER_TTL_SECONDS,
     });
 
-    await triggerRealtimeEvent(`airdrop-${recipient}`, "airdrop-request", {
+    await triggerRealtimeEvent(getAirDropChannelName(recipient), "airdrop-request", {
       transferId,
       sender: senderUsername,
       fileName,

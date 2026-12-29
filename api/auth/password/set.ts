@@ -11,6 +11,7 @@
 import {
   PASSWORD_MIN_LENGTH,
   PASSWORD_MAX_LENGTH,
+  deleteOtherUserTokens,
 } from "../../_utils/auth/index.js";
 import {
   hashPassword,
@@ -141,6 +142,9 @@ export default apiHandler<SetPasswordRequest>(
       const passwordHash = await hashPassword(password);
       await setUserPasswordHash(redis, username, passwordHash);
       await syncKosyncAuthKeyFromPlainPassword(redis, username, password);
+      if (user?.token) {
+        await deleteOtherUserTokens(redis, username, user.token);
+      }
 
       logger.response(200, Date.now() - startTime);
       res.status(200).json({ success: true });
