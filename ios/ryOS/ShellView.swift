@@ -431,7 +431,7 @@ private struct LightAquaSurface: View {
                                 .fill(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.3)], startPoint: .top, endPoint: .bottom))
                                 .frame(height: pill ? 14 : min(12, g.size.height * 0.33))
                                 .padding(.horizontal, pill ? 7 : 5)
-                                .padding(.top, pill ? 4 : 2)
+                                .padding(.top, pill ? 3 : 2)
                             Spacer(minLength: 0)
                             RoundedRectangle(cornerRadius: 4)
                                 .fill(LinearGradient(colors: [.white.opacity(0), .white.opacity(0.5)], startPoint: .top, endPoint: .bottom))
