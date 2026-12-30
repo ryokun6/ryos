@@ -407,8 +407,16 @@ private struct DarkAquaSurface: View {
 /// Secondary Aqua web buttons have no border. Their depth comes from two
 /// inset bevels, two outside shadows, and an extra halo while held.
 private struct LightAquaSurface: View {
+    private func bevel(_ shape: RoundedRectangle) -> some View {
+        ZStack {
+            shape.stroke(Color(rgb: 0xBBBBBB), lineWidth: 2).offset(y: 2).blur(radius: 1.5)
+            shape.stroke(.black.opacity(0.4), lineWidth: 1).offset(y: 1).blur(radius: 1)
+        }
+    }
+
     let radius: CGFloat
     let down: Bool
+    let pill: Bool
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius)
@@ -416,18 +424,18 @@ private struct LightAquaSurface: View {
         shape.fill(face.opacity(0.625))
             .overlay {
                 ZStack {
-                    shape.stroke(Color(rgb: 0xBBBBBB), lineWidth: 2).offset(y: 2).blur(radius: 1.5)
-                    shape.stroke(.black.opacity(0.4), lineWidth: 1).offset(y: 1).blur(radius: 1)
+                    bevel(shape).zIndex(pill ? 1 : 0)
                     GeometryReader { g in
                         VStack(spacing: 0) {
                             UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 12)
                                 .fill(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.3)], startPoint: .top, endPoint: .bottom))
-                                .frame(height: min(12, g.size.height * 0.33)).padding(.horizontal, radius >= g.size.height / 2 ? 21 : 5).padding(.top, 2)
+                                .frame(height: min(12, g.size.height * 0.33)).padding(.horizontal, pill ? 12 : 5).padding(.top, 2)
                             Spacer(minLength: 0)
                             RoundedRectangle(cornerRadius: 4)
                                 .fill(LinearGradient(colors: [.white.opacity(0), .white.opacity(0.5)], startPoint: .top, endPoint: .bottom))
                                 .frame(height: min(24, g.size.height * 0.33)).padding(.horizontal, 4)
                         }
+                        .clipShape(RoundedRectangle(cornerRadius: pill ? radius : 0).inset(by: pill ? 3 : 0))
                     }
                 }.clipShape(shape)
             }
@@ -466,7 +474,7 @@ private struct KeySurface: View {
         if theme.aqua && theme.dark {
             DarkAquaSurface(radius: radius, down: down)
         } else if theme.aqua {
-            LightAquaSurface(radius: radius, down: down)
+            LightAquaSurface(radius: radius, down: down, pill: radius == 27)
         } else if theme.id == "win98" {
             let inset = down || pad
             Rectangle().fill(pad ? Color(rgb: 0xD4D0C8) : theme.panel)
