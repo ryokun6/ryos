@@ -10,11 +10,15 @@ export function exposeBounds(
   bounds: DesktopContentBounds,
   besideStatusPill: boolean,
   sideStatusBar: boolean,
-  readInsets: () => { topInset: number } = readLiveWindowInsets,
+  readInsets: () => Pick<ReturnType<typeof readLiveWindowInsets>, "topInset" | "bottomInset" | "dockHeight"> = readLiveWindowInsets,
 ): DesktopContentBounds {
   if (!bounds.tabletop && !besideStatusPill && !sideStatusBar) return bounds;
-  const y = Math.min(bounds.bottom, readInsets().topInset);
-  return { ...bounds, y, height: bounds.bottom - y };
+  const { topInset, bottomInset, dockHeight } = readInsets();
+  const y = Math.min(bounds.bottom, topInset);
+  // The grid budgets label space per row. End that budget above a visible
+  // bottom Dock, including its lift and gap, without charging hidden/side Docks.
+  const bottom = dockHeight > 0 ? Math.max(y, bounds.bottom - bottomInset) : bounds.bottom;
+  return { ...bounds, y, bottom, height: bottom - y };
 }
 
 export function useExposeBounds(active: boolean) {
