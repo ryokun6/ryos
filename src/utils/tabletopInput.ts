@@ -80,7 +80,7 @@ function scroll(target: Element, wheel: WheelEvent) {
 }
 
 /** One active native tabletop session. Dispose before switching layouts. */
-export function createTabletopInput(scale: number) {
+export function createTabletopInput(_scale: number) {
   let disposed = false;
   let systemEnabled = false;
   let recovery: number | undefined;
@@ -157,7 +157,7 @@ export function createTabletopInput(scale: number) {
   const cursor = document.createElement("div");
   cursor.style.cssText = "position:fixed;top:0;left:0;pointer-events:none;z-index:2147483647;filter:drop-shadow(0 1px 2px #0006)";
   cursor.setAttribute("aria-hidden", "true");
-  cursor.innerHTML = `<svg width="${18 / scale}" height="${23 / scale}" viewBox="0 0 22 28"><path d="M1 1L1 23L6 18L10 27L15 25L11 16L20 16Z" stroke="white" stroke-width="1.6" stroke-linejoin="round" fill="black"/></svg>`;
+  cursor.innerHTML = `<svg width="18" height="23" viewBox="0 0 22 28"><path d="M1 1L1 23L6 18L10 27L15 25L11 16L20 16Z" stroke="white" stroke-width="1.6" stroke-linejoin="round" fill="black"/></svg>`;
   document.documentElement.append(cursor);
   let x = window.innerWidth / 2;
   let y = window.innerHeight / 2;

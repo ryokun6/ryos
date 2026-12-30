@@ -146,3 +146,17 @@ test("scrolls the nearest scrollable ancestor only for unhandled wheels", () => 
   deck.pointer("scroll", 5, -6);
   expect(calls).toEqual([[-5, 6]]);
 });
+
+test("the cursor scales with desktop pixels without changing movement or hit testing", () => {
+  const svg = document.querySelector('div[aria-hidden="true"] > svg')!;
+  expect(svg.getAttribute("width")).toBe("18");
+  expect(svg.getAttribute("height")).toBe("23");
+  const x = window.innerWidth / 2 + 9;
+  const y = window.innerHeight / 2 - 3;
+  const hits: number[][] = [];
+  stub("elementFromPoint", (px: number, py: number) => { hits.push([px, py]); return field; });
+  deck.pointer("move", 9, -3);
+  deck.pointer("click");
+  expect(hits).toEqual([[x, y], [x, y]]);
+  expect(svg.parentElement?.style.transform).toBe(`translate(${x}px,${y}px)`);
+});
