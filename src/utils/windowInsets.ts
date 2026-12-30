@@ -1,3 +1,5 @@
+import { DOCK_BASE_BUTTON_SIZE } from "@/components/layout/dock/dockConstants";
+import { getTabletopWindowInsets } from "@/hooks/useTabletop";
 import { getDockLayout, type DockPlacement } from "@/components/layout/dock/dockPlacement";
 import { measureWindowSafeTop } from "@/components/layout/menu-bar/menubarEdgePadding";
 import { useDockStore } from "@/stores/useDockStore";
@@ -20,6 +22,7 @@ export type WindowChromeInsetInput = {
   hasDock: boolean;
   baseDockHeight: number;
   dockScale: number;
+  tabletopDockGap?: number;
   dockHiding: boolean;
   dockPlacement: DockPlacement;
   isAquaGlass: boolean;
@@ -42,8 +45,14 @@ export function computeWindowChromeInsets(
   // The Aqua glass dock is taller than the classic dock (8px vertical padding
   // per side vs 4px) and is lifted 6px off the screen edge. Reserve that extra
   // space so windows don't overlap the glass dock.
-  if (dockHeight > 0 && input.isAquaGlass) {
-    const GLASS_DOCK_LIFT = 6;
+  const GLASS_DOCK_LIFT = 6;
+  const dockGap = dockHeight > 0 ? input.tabletopDockGap ?? 0 : 0;
+  if (dockGap > 0) {
+    // Match MacDock's border box: it rounds buttons and padding separately.
+    const padding = Math.round((input.isAquaGlass ? 8 : 4) * input.dockScale);
+    dockHeight = Math.round(DOCK_BASE_BUTTON_SIZE * input.dockScale) +
+      2 * padding + (input.isAquaGlass ? GLASS_DOCK_LIFT : 0);
+  } else if (dockHeight > 0 && input.isAquaGlass) {
     const glassExtraBarHeight =
       (Math.round(8 * input.dockScale) - Math.round(4 * input.dockScale)) * 2;
     dockHeight += glassExtraBarHeight + GLASS_DOCK_LIFT;
@@ -54,7 +63,7 @@ export function computeWindowChromeInsets(
   // the safe top again on top of a measured menubar element height.
   const topInset = input.menuBarHeight + Math.max(0, input.safeTop);
   const bottomInset =
-    input.taskbarHeight + dockHeight + Math.max(0, input.safeAreaBottom);
+    input.taskbarHeight + dockHeight + dockGap + Math.max(0, input.safeAreaBottom);
 
   return {
     menuBarHeight: input.menuBarHeight,
@@ -96,6 +105,7 @@ export function readLiveWindowInsets(): WindowInsets {
     hasDock: metadata.hasDock,
     baseDockHeight: metadata.baseDockHeight,
     dockScale: dock.scale,
+    tabletopDockGap: getTabletopWindowInsets()?.dockGap,
     dockHiding: dock.hiding,
     dockPlacement: getDockLayout().placement,
     isAquaGlass,

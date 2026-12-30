@@ -21,7 +21,7 @@ export function useTabletop() {
 
 export const TABLETOP_MENU_CENTER_PT = 48;
 
-/** Leave 2pt below the menu row and at both sides. Without a menu,
+/** Leave 2pt below the menu row, above a visible Dock and at both sides. Without a menu,
  * clear the system pill instead. Theme heights are already in CSS pixels. */
 export function getTabletopWindowInsets(menuBarHeight = 0) {
   const scale = layout.getState()?.scale;
@@ -30,7 +30,7 @@ export function getTabletopWindowInsets(menuBarHeight = 0) {
   const chromeBottom = menuBarHeight > 0
     ? TABLETOP_MENU_CENTER_PT / scale + menuBarHeight / 2
     : 75 / scale;
-  return { top: chromeBottom + margin, left: margin, right: margin };
+  return { top: chromeBottom + margin, left: margin, right: margin, dockGap: margin };
 }
 
 export function subscribeTabletopScale(onChange: () => void) {

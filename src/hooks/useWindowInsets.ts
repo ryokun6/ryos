@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useDockStore } from "@/stores/useDockStore";
 import type { ThemeMetadata } from "@/themes";
+import { getTabletopWindowInsets } from "./useTabletop";
 import { useThemeFlags } from "./useThemeFlags";
 import { hasDesktopWindowChrome } from "@/utils/platform";
 import { measureWindowSafeTop } from "@/components/layout/menu-bar/menubarEdgePadding";
@@ -50,6 +51,7 @@ export function useWindowInsets() {
       hasDock: themeMetaTyped.hasDock,
       baseDockHeight: themeMetaTyped.baseDockHeight,
       dockScale,
+      tabletopDockGap: getTabletopWindowInsets()?.dockGap,
       dockHiding,
       dockPlacement: getDockLayout().placement,
       isAquaGlass,
