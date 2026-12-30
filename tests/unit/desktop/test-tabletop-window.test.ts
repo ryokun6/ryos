@@ -27,20 +27,20 @@ test("tabletop windows follow the menu row, side margins and Dock", () => {
     pointer() {}, system() {}, type() {}, dispose() {},
   }));
   try {
-    const { left, right } = getTabletopWindowInsets()!;
+    const { left, right, dockGap } = getTabletopWindowInsets()!;
     const bounds = {
       ...desktopContentBounds({ viewportWidth, viewportHeight, insets: { left, right } }),
       tabletop: true,
     };
     const { topInset, bottomInset } = computeWindowChromeInsets({
       menuBarHeight: 25, safeTop: measureWindowSafeTop(25), safeAreaBottom: 0,
-      hasDock: true, baseDockHeight: 56, dockPlacement: "bottom", dockScale: 1,
+      hasDock: true, baseDockHeight: 56, dockPlacement: "bottom", dockScale: 1, tabletopDockGap: dockGap,
       dockHiding: false, isAquaGlass: true, taskbarHeight: 0,
     });
     expect(topInset * scale).toBeCloseTo(59);
     expect((measureWindowSafeTop(22) + 22) * scale).toBeCloseTo(50 + 11 * scale);
     expect(measureWindowSafeTop(0) * scale).toBeCloseTo(77);
-    expect(bottomInset).toBe(70);
+    expect((bottomInset - 70) * scale).toBeCloseTo(2);
     const frame = maximizedWindowFrame({
       viewportWidth, bounds, maxWidthConstraint: null, defaultWidth: 820, restoring: false,
     });
@@ -61,11 +61,11 @@ test("tabletop windows follow the menu row, side margins and Dock", () => {
     expect(opened.y + opened.height).toBeCloseTo(viewportHeight - bottomInset);
     const aqua = computeWindowChromeInsets({
       menuBarHeight: 25, safeTop: measureWindowSafeTop(25), safeAreaBottom: 0,
-      hasDock: true, baseDockHeight: 56, dockPlacement: "bottom", dockScale: 1,
+      hasDock: true, baseDockHeight: 56, dockPlacement: "bottom", dockScale: 1, tabletopDockGap: dockGap,
       dockHiding: false, isAquaGlass: false, taskbarHeight: 0,
     });
     expect(aqua.topInset).toBe(topInset);
-    expect(aqua.bottomInset).toBe(56);
+    expect((aqua.bottomInset - 56) * scale).toBeCloseTo(2);
     client.layout({ scale, clearance: 204 });
     expect(getTabletopWindowInsets()?.right).toBe(right);
     client.layout(null);
@@ -73,4 +73,26 @@ test("tabletop windows follow the menu row, side margins and Dock", () => {
   } finally {
     disconnect?.();
   }
+});
+
+test("tabletop gap tracks the rounded Dock surface only for a fixed bottom Dock", () => {
+  const scale = 0.8;
+  const input = {
+    menuBarHeight: 25, safeTop: 0, safeAreaBottom: 10,
+    hasDock: true, baseDockHeight: 56, dockPlacement: "bottom" as const,
+    dockScale: 1.1, dockHiding: false, isAquaGlass: false, taskbarHeight: 0,
+    tabletopDockGap: 2 / scale,
+  };
+  // 53px buttons, 4px classic or 9px glass padding per side, 6px glass lift.
+  const classic = computeWindowChromeInsets(input);
+  const glass = computeWindowChromeInsets({ ...input, isAquaGlass: true });
+  expect(classic.dockHeight).toBe(61);
+  expect(glass.dockHeight).toBe(77);
+  for (const { bottomInset, dockHeight } of [classic, glass]) {
+    expect((bottomInset - input.safeAreaBottom - dockHeight) * scale).toBeCloseTo(2);
+  }
+  expect(computeWindowChromeInsets({ ...input, dockHiding: true }).bottomInset).toBe(10);
+  expect(computeWindowChromeInsets({ ...input, dockPlacement: "right" }).bottomInset).toBe(10);
+  expect(computeWindowChromeInsets({ ...input, hasDock: false, taskbarHeight: 30 }).bottomInset).toBe(40);
+  expect(computeWindowChromeInsets({ ...input, tabletopDockGap: undefined }).bottomInset).toBe(72);
 });
