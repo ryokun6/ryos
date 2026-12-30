@@ -412,6 +412,7 @@ private struct LightAquaSurface: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius)
+        let shineInset = max(7, radius * 0.8)
         let face = LinearGradient(colors: [Color(rgb: 0xA0A0A0), .white], startPoint: .top, endPoint: .bottom)
         shape.fill(face.opacity(0.625))
             .overlay {
@@ -422,11 +423,11 @@ private struct LightAquaSurface: View {
                         VStack(spacing: 0) {
                             UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 12)
                                 .fill(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.3)], startPoint: .top, endPoint: .bottom))
-                                .frame(height: min(12, g.size.height * 0.33)).padding(.horizontal, 5).padding(.top, 2)
+                                .frame(height: min(12, g.size.height * 0.33)).padding(.horizontal, shineInset).padding(.top, 3)
                             Spacer(minLength: 0)
                             RoundedRectangle(cornerRadius: 4)
                                 .fill(LinearGradient(colors: [.white.opacity(0), .white.opacity(0.5)], startPoint: .top, endPoint: .bottom))
-                                .frame(height: min(24, g.size.height * 0.33)).padding(.horizontal, 4)
+                                .frame(height: min(24, g.size.height * 0.33)).padding(.horizontal, shineInset).padding(.bottom, 2)
                         }
                     }
                 }.clipShape(shape)
