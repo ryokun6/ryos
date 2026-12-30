@@ -72,7 +72,8 @@ export function getExposeCellCenter(
   grid: ReturnType<typeof calculateExposeGrid>,
   viewportWidth: number,
   viewportHeight: number,
-  originX = 0
+  originX = 0,
+  originY = 0
 ): { x: number; y: number } {
   const { cols, cellWidth, cellHeight, gap, padding, isMobile } = grid;
   const col = index % cols;
@@ -84,7 +85,7 @@ export function getExposeCellCenter(
     const totalGridWidth = cols * cellWidth + (cols - 1) * gap;
     const totalGridHeight = grid.rows * cellHeight + (grid.rows - 1) * gap + grid.rows * labelSpacePerRow;
     const startX = originX + (viewportWidth - totalGridWidth) / 2;
-    const startY = Math.max(padding, (viewportHeight - totalGridHeight) / 2);
+    const startY = originY + Math.max(padding, (viewportHeight - totalGridHeight) / 2);
     const x = startX + col * (cellWidth + gap) + cellWidth / 2;
     const y = startY + row * (cellHeight + gap + labelSpacePerRow) + cellHeight / 2;
     return { x, y };
@@ -95,7 +96,7 @@ export function getExposeCellCenter(
 
   // Center the grid in the content rect (originX is 0 when insets are 0)
   const startX = originX + (viewportWidth - totalGridWidth) / 2;
-  const startY = (viewportHeight - totalGridHeight) / 2 - 20; // Shift up slightly for labels
+  const startY = originY + (viewportHeight - totalGridHeight) / 2 - 20; // Shift up slightly for labels
 
   // Return the CENTER of the cell
   return {
@@ -128,14 +129,16 @@ export function getExposeTransform(
   grid: ReturnType<typeof calculateExposeGrid>,
   viewportWidth: number,
   viewportHeight: number,
-  originX = 0
+  originX = 0,
+  originY = 0
 ): { translateX: number; translateY: number; scale: number } {
   const cellCenter = getExposeCellCenter(
     index,
     grid,
     viewportWidth,
     viewportHeight,
-    originX
+    originX,
+    originY
   );
   const scale = getExposeScale(windowWidth, windowHeight, grid.cellWidth, grid.cellHeight);
   

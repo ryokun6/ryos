@@ -10,7 +10,7 @@ import { useFilesStore } from "@/stores/useFilesStore";
 import { useThemeFlags } from "@/hooks/useThemeFlags";
 import { useSound, Sounds } from "@/hooks/useSound";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { useDesktopContentBounds } from "@/hooks/useDesktopContentBounds";
+import { useExposeBounds } from "./useExposeBounds";
 import type { AppInstance } from "@/stores/useAppStore";
 import type { AppletViewerInitialData } from "@/apps/applet-viewer";
 import {
@@ -48,7 +48,7 @@ export function ExposeView({ isOpen, onClose }: ExposeViewProps) {
   const getFileItem = useFilesStore((s) => s.getItem);
   const { isMacOSTheme } = useThemeFlags();
   const isMobile = useIsMobile();
-  const contentBounds = useDesktopContentBounds();
+  const contentBounds = useExposeBounds(isOpen);
 
   // Sounds for expose view open/close
   const { play: playOpenSound } = useSound(Sounds.WINDOW_ZOOM_MAXIMIZE, 0.5);
@@ -166,12 +166,12 @@ export function ExposeView({ isOpen, onClose }: ExposeViewProps) {
     return calculateExposeGrid(
       openInstances.length,
       contentBounds.width,
-      window.innerHeight,
+      contentBounds.height,
       60, // padding
       24, // gap
       isMobile
     );
-  }, [openInstances.length, isMobile, contentBounds.width]);
+  }, [openInstances.length, isMobile, contentBounds.width, contentBounds.height]);
 
   if (!isOpen) return null;
 
@@ -233,8 +233,9 @@ export function ExposeView({ isOpen, onClose }: ExposeViewProps) {
                 index,
                 grid,
                 contentBounds.width,
-                window.innerHeight,
-                contentBounds.x
+                contentBounds.height,
+                contentBounds.x,
+                contentBounds.y
               );
 
               // Calculate scaled window bottom for accurate label positioning
