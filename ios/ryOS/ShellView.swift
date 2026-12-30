@@ -385,12 +385,14 @@ private struct KeySurface: View {
                 }
         } else {
             let shape = RoundedRectangle(cornerRadius: theme.aqua ? radius : theme.xp ? 4 : 3)
+            let restingDarkAqua = theme.aqua && theme.dark && !down
+            let lip = restingDarkAqua ? Color.black.opacity(0.35) : theme.border
             shape.fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
                 .overlay {
                     if theme.aqua {
-                        shape.strokeBorder(.white.opacity(theme.dark ? 0.14 : 0.9), lineWidth: 2)
+                        shape.strokeBorder(.white.opacity(restingDarkAqua ? 0.10 : theme.dark ? 0.14 : 0.9), lineWidth: 2)
                         GeometryReader { g in
-                            Capsule().fill(LinearGradient(colors: [.white.opacity(theme.dark ? 0.18 : 1), .white.opacity(theme.dark ? 0.05 : 0.42)], startPoint: .top, endPoint: .bottom))
+                            Capsule().fill(LinearGradient(colors: [.white.opacity(restingDarkAqua ? 0.08 : theme.dark ? 0.18 : 1), .white.opacity(theme.dark ? 0.05 : 0.42)], startPoint: .top, endPoint: .bottom))
                                 .frame(height: min(18, g.size.height * 0.22))
                                 .padding(.horizontal, 4).padding(.top, 2)
                         }
@@ -398,7 +400,7 @@ private struct KeySurface: View {
                 }
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(theme.xp && down ? Color(rgb: 0x245EDB) : theme.border, lineWidth: 1))
-                .background(shape.fill(theme.classic ? .black : theme.border).offset(x: theme.classic ? 1 : 0, y: pressed ? 0 : theme.aqua ? 2 : 1))
+                .background(shape.fill(lip).offset(x: theme.classic ? 1 : 0, y: pressed ? 0 : theme.aqua ? 2 : 1))
         }
     }
 }
