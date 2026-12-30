@@ -61,6 +61,7 @@ jobs:
           fi
           echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$selected" xcodebuild -version
+          DEVELOPER_DIR="$selected" xcrun swiftc --version
 
       - name: Build app and tests
         run: |

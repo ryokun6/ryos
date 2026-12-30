@@ -341,9 +341,11 @@ final class StatusColumnTrackingView: UIView {
     func currentOcclusionsInWindow() -> [CGRect] {
         guard window != nil else { return [] }
         var frames: [CGRect] = []
+        #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             frames = reservedRegions(kind: .occlusion).map { convert($0.frame, to: nil) }
         }
+        #endif
         // Test hook: a launch environment value grows the regions as a Live
         // Activity grows the island (the Simulator has none to show).
         // "POINTS" from launch, or "POINTS@SECONDS" after that many seconds.
