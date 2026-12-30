@@ -70,8 +70,37 @@ enum DesktopBridge {
       function batteryChargingTime() {
         return battery.charging && battery.level >= 1 ? 0 : Infinity;
       }
+      // Only a compatible web client opts in. No input listeners or DOM
+      // styling here: the desktop owns focus, editing, menus and the pointer.
+      let tabletopClient;
+      function sendTheme() {
+        const {osTheme, osColorScheme, osAquaMaterial} = document.documentElement.dataset;
+        post({kind:'tabletop-theme', theme:[osTheme || 'macosx', osColorScheme || 'light', osAquaMaterial || '']});
+      }
+      const themeObserver = new MutationObserver(sendTheme);
+      window.__ryosTabletop = function(action, ...args) {
+        if (!tabletopClient) return;
+        if (action === 'layout') {
+          themeObserver.disconnect();
+          if (args[0]) {
+            themeObserver.observe(document.documentElement, {attributeFilter:['data-os-theme','data-os-color-scheme','data-os-aqua-material']});
+            sendTheme();
+          }
+        }
+        tabletopClient[action](...args);
+      };
       window.ryosDesktop = {
         platform: 'ios',
+        connectTabletop(client) {
+          tabletopClient = client;
+          post({kind:'tabletop-ready', ready:true});
+          return () => {
+            if (tabletopClient !== client) return;
+            themeObserver.disconnect();
+            tabletopClient = null;
+            post({kind:'tabletop-ready', ready:false});
+          };
+        },
         isFullscreen: function () { return invoke('isFullscreen'); },
         onFullscreenChange: function () { return function () {}; },
         toggleMaximize: function () { return invoke('toggleMaximize'); },

@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
 /// desktop shell installs) and hands the shell its notification state.
 struct ShellWebView: UIViewControllerRepresentable {
     let shell: ShellViewModel
+    let tabletop: TabletopInput
+    let showsTabletop: Bool
     /// Top inset reported to the page in Duo poses: the measured system
     /// reserved band (~20pt, closed pose — taps below it, dead inside it).
     /// Zero on regular iPhone, where the natural status-bar inset already
@@ -30,7 +32,7 @@ struct ShellWebView: UIViewControllerRepresentable {
     var sideStatusBarHasCamera: Bool = false
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(shell: shell)
+        Coordinator(shell: shell, tabletop: tabletop)
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
@@ -73,6 +75,7 @@ struct ShellWebView: UIViewControllerRepresentable {
         context.coordinator.attach(webView)
         ShellRouter.shared.attach(webView)
         BatteryBridgeController.shared.attach(webView)
+        holder.onPillWidth = { [weak tabletop] width in tabletop?.updatePill(width) }
         holder.onMeasuredGeometry = { [weak coordinator = context.coordinator] extent, camera, center in
             coordinator?.applyMeasuredSideStatus(extent, hasCamera: camera, center: center)
         }
@@ -80,9 +83,11 @@ struct ShellWebView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ holder: UIViewController, context: Context) {
+        tabletop.setActive(showsTabletop)
         // Reaches the page only as env(safe-area-inset-top). The holder may
         // raise it to the bottom of the iPad window controls.
         if let holder = holder as? ShellWebHolderController {
+            holder.tabletopScale = showsTabletop ? ShellView.tabletopScale : 1
             holder.minimumTopInset = virtualTopInset
         }
         // The side-dock offset is measured from the holder's own safe area.
@@ -99,9 +104,11 @@ final class ShellWebHolderController: UIViewController {
     var onLayout: (() -> Void)?
     /// Side-dock extent, camera flag and status column centre (points from
     /// the strip's screen edge), from this view's own safe area.
+    var onPillWidth: ((CGFloat) -> Void)?
     var onMeasuredGeometry: ((CGFloat, Bool, CGFloat) -> Void)?
     /// Geometry inset (the Duo band, or an iPad status bar the system did not
     /// report). The window controls can only raise it.
+    var tabletopScale: CGFloat = 1
     var minimumTopInset: CGFloat = 0 {
         didSet { if oldValue != minimumTopInset { applyTopInset() } }
     }
@@ -185,7 +192,8 @@ final class ShellWebHolderController: UIViewController {
         // top stacks a second status-bar of clearance (~118pt). iPad and
         // Duo still need the virtual path (system top stays 0 there).
         let wanted = max(minimumTopInset, measuredTop)
-        let floor = systemTop > 1 ? 0 : wanted
+        // The upper viewport is scaled but the physical status bar is not.
+        let floor = systemTop > 1 ? systemTop / tabletopScale - systemTop : wanted / tabletopScale
         publishSideStatus(side: side)
         if view.bounds.size != lastSize {
             lastSize = view.bounds.size
@@ -260,10 +268,24 @@ final class ShellWebHolderController: UIViewController {
     /// The cluster belongs to the display. The holder's bounds can be the
     /// safe-area rect; use the screen, whose shorter side stays 466 on the
     /// cover and 669 on the inner display either way it is held.
+    static func pillClearance(_ regions: [CGRect], width: CGFloat) -> CGFloat {
+        // Bounds include the clock, signal and any active island. Ignore the
+        // central crease, keyboard, full-width strips and transient empty frames.
+        let left = regions.filter { $0.minX > width / 2 && $0.minY < 75 && $0.maxY > 25 && $0.width > 1 }.map(\.minX).min() ?? width
+        let span = width - left
+        // In compact mode the cluster includes an 18pt transparent edge.
+        // Keep the entire reported footprint for an expanded activity.
+        return span > 160 ? span + 5 : max(114, span - 13)
+    }
+
     private func publishSideStatus(side: CGFloat) {
         guard safeAreaReady, view.bounds.width > 0 else { return }
         if side < 1, !appeared { return }
         let display = view.window?.windowScene?.screen.bounds.size ?? view.bounds.size
+        if tabletopScale < 1, let window = view.window {
+            let regions = (view as? StatusColumnTrackingView)?.currentOcclusionsInWindow() ?? []
+            onPillWidth?(Self.pillClearance(regions, width: window.bounds.width))
+        }
         let shortSide = min(display.width, display.height)
         var strip = side
         if strip >= ShellView.sideBarMinimumInset {
@@ -397,7 +419,10 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
     /// closed doesn't come straight back.
     private var declinedSaveUntil: Date?
 
-    init(shell: ShellViewModel) {
+    private let tabletop: TabletopInput
+
+    init(shell: ShellViewModel, tabletop: TabletopInput) {
+        self.tabletop = tabletop
         self.shell = shell
         super.init()
     }
@@ -455,6 +480,7 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     func attach(_ webView: WKWebView) {
         self.webView = webView
+        tabletop.webView = webView
 
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
@@ -780,6 +806,10 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     // MARK: WKNavigationDelegate
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if webView === tabletop.webView { tabletop.setConnected(false) }
+    }
+
     /// Resources fully loaded but the web client never reports boot-finished
     /// — that is the watchdog's only strike condition (see ShellViewModel:
     /// boot-slow never counts, boot-broken does).
@@ -812,7 +842,24 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
               let body = message.body as? [String: Any],
               let kind = body["kind"] as? String else { return }
 
+        // Finishing a download or connecting does not itself change the
+        // window geometry. Invalidate the host so SwiftUI lays out the new
+        // controls even if the scene has stayed perfectly still since launch.
+        defer {
+            if kind == "tabletop-ready" || kind == "boot-finished" {
+                DispatchQueue.main.async { [weak webView] in
+                    guard let root = webView?.window?.rootViewController?.view else { return }
+                    root.setNeedsLayout()
+                    root.layoutIfNeeded()
+                }
+            }
+        }
         switch kind {
+        case "tabletop-ready" where message.webView === tabletop.webView:
+            tabletop.setConnected(body["ready"] as? Bool == true)
+        case "tabletop-theme" where message.webView === tabletop.webView:
+            guard tabletop.connected, let values = body["theme"] as? [String], values.count == 3 else { return }
+            tabletop.theme = TabletopTheme(id: values[0], dark: values[1] == "dark", glass: values[2] == "glass")
         case "invoke":
             guard let id = body["id"] as? String else { return }
             handleInvoke(id: id, name: body["name"] as? String ?? "", args: body["args"])
@@ -1634,5 +1681,57 @@ private final class ImportBucket: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return urls
+    }
+}
+
+/// The main page connects after loading its input module. Older cached pages
+/// stay full-screen, with the regular system keyboard.
+@MainActor
+final class TabletopInput: ObservableObject {
+    weak var webView: WKWebView?
+    @Published var theme = TabletopTheme()
+    @Published private(set) var connected = false
+    private var active = false
+    private var clearance: CGFloat = 114
+
+    func setConnected(_ ready: Bool) {
+        if !ready { active = false }
+        if connected != ready { connected = ready }
+        if active { publishLayout() }
+    }
+
+    func setActive(_ enabled: Bool) {
+        guard connected, enabled != active else { return }
+        active = enabled
+        publishLayout()
+    }
+
+    func updatePill(_ width: CGFloat) {
+        guard width != clearance else { return }
+        clearance = width
+        if active { publishLayout() }
+    }
+
+    private func publishLayout() {
+        let layout: Any = active ? ["scale": ShellView.tabletopScale, "clearance": clearance] as Any : NSNull()
+        call("layout", [layout])
+    }
+
+    func call(_ action: String, _ args: [Any] = []) {
+        guard connected, active || action == "layout", let webView,
+              let origin = URLComponents(url: ShellViewModel.origin, resolvingAgainstBaseURL: false),
+              let host = origin.host, let scheme = origin.scheme else { return }
+        let expected = "\(scheme)://\(host)" + (origin.port.map { ":\($0)" } ?? "")
+        let dismiss = action == "system" && (args.first as? Bool) == false
+        webView.callAsyncJavaScript(
+            "if (location.origin === expected) window.__ryosTabletop?.(action, ...args)",
+            arguments: ["action": action, "args": args, "expected": expected], in: nil, in: .page
+        ) { [weak self] _ in
+            if dismiss, self?.active == true { self?.webView?.endEditing(true) }
+        }
+    }
+
+    func pointer(_ action: String, dx: CGFloat = 0, dy: CGFloat = 0) {
+        call("pointer", [action, dx, dy])
     }
 }

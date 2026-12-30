@@ -1,3 +1,4 @@
+import WebKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -181,4 +182,48 @@ struct StatusColumnTests {
         #expect(ShellView.liveSideStatusBottom(occlusions: [island], screen: CGSize(width: 402, height: 874), stripWidth: 0) == nil)
         #expect(ShellView.liveSideStatusBottom(occlusions: [], screen: cover, stripWidth: 84) == nil)
     }
+}
+
+struct TabletopTests {
+    @Test @MainActor func followsInnerPortraitDivisionOnly() {
+        let inner = CGSize(width: 669, height: 951)
+        let fold = CGRect(x: 0, y: 449, width: 669, height: 40)
+        #expect(ShellView.desktopHeight(size: inner, division: fold) == 469)
+        #expect(ShellView.desktopHeight(size: inner, division: nil) == nil)
+        #expect(ShellView.desktopHeight(size: CGSize(width: 951, height: 669), division: fold) == nil)
+        #expect(ShellView.desktopHeight(size: CGSize(width: 466, height: 678), division: fold) == nil)
+        #expect(ShellView.desktopHeight(size: inner, division: CGRect(x: 324, y: 0, width: 20, height: 951)) == nil)
+    }
+}
+
+extension TabletopTests {
+    @Test @MainActor func desktopOnlyForConnectedClient() async throws {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let script = DesktopBridge.injectedJavaScript + #"""
+        const events = [];
+        window.__ryosTabletop('type','unconnected');
+        const stop = window.ryosDesktop.connectTabletop({
+          layout: v => events.push(v?.clearance ?? 'off'),
+          type: k => events.push(k), pointer: p => events.push(p), system: v => events.push(v)
+        });
+        window.__ryosTabletop('layout',{scale:.72,clearance:114});
+        window.__ryosTabletop('type','A');
+        window.__ryosTabletop('pointer','move',1,2);
+        window.__ryosTabletop('layout',{scale:.72,clearance:204});
+        window.__ryosTabletop('system',true);
+        window.__ryosTabletop('layout',null);
+        stop();
+        window.__ryosTabletop('type','disconnected');
+        return events.join(',');
+        """#
+        let result = try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+        #expect(result as? String == "114,A,move,204,true,off")
+    }
+}
+
+@Test @MainActor func menuTracksOnlyTopRightPill() {
+    let fold = CGRect(x:0,y:474,width:669,height:3)
+    let wide = CGRect(x:470,y:20,width:181,height:56)
+    #expect(ShellWebHolderController.pillClearance([fold], width:669) == 114)
+    #expect(ShellWebHolderController.pillClearance([fold,wide], width:669) == 204)
 }
