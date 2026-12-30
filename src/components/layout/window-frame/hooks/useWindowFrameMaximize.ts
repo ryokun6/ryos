@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { constrainWindowToViewport, toStoredRect } from "@/utils/constrainWindowToViewport";
 import { useSound, Sounds } from "@/hooks/useSound";
 import { useVibration } from "@/hooks/useVibration";
 import type { MutableRefObject } from "react";
@@ -71,6 +72,20 @@ export function useWindowFrameMaximize({
     };
   }, []);
 
+  const restoreDefault = useCallback((position: WindowPosition, size: WindowSize) => {
+    const bounds = getDesktopContentBounds();
+    if (bounds.tabletop) {
+      const fitted = constrainWindowToViewport({
+        ...position, ...size, ...computeWindowInsets(), bounds,
+        viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+      });
+      ({ position, size } = toStoredRect(fitted));
+    }
+    setWindowSize(size);
+    setWindowPosition(position);
+    if (instanceId) updateInstanceWindowState(instanceId, position, size);
+  }, [computeWindowInsets, instanceId, setWindowPosition, setWindowSize, updateInstanceWindowState]);
+
   const handleHeightOnlyMaximize = useCallback(
     (e: React.MouseEvent | React.TouchEvent) => {
       if (isClosingRef.current) return;
@@ -86,10 +101,7 @@ export function useWindowFrameMaximize({
           ...windowSize,
           height: mergedConstraints.defaultSize.height,
         };
-        setWindowSize(newSize);
-        if (instanceId) {
-          updateInstanceWindowState(instanceId, windowPosition, newSize);
-        }
+        restoreDefault(windowPosition, newSize);
       } else {
         playWindowExpand();
         setIsFullHeight(true);
@@ -124,6 +136,7 @@ export function useWindowFrameMaximize({
       isMaximized,
       mergedConstraints,
       playWindowCollapse,
+      restoreDefault,
       playWindowExpand,
       setWindowPosition,
       setWindowSize,
@@ -164,22 +177,7 @@ export function useWindowFrameMaximize({
           y: Math.max(30, (window.innerHeight - defaultSize.height) / 2),
         };
 
-        setWindowSize({
-          width: defaultSize.width,
-          height: defaultSize.height,
-        });
-
-        if (window.innerWidth >= 768) {
-          setWindowPosition(newPosition);
-        }
-
-        if (instanceId) {
-          updateInstanceWindowState(
-            instanceId,
-            window.innerWidth >= 768 ? newPosition : windowPosition,
-            defaultSize
-          );
-        }
+        restoreDefault(window.innerWidth >= 768 ? newPosition : windowPosition, defaultSize);
       } else {
         playWindowExpand();
         previousSizeRef.current = {
@@ -234,6 +232,7 @@ export function useWindowFrameMaximize({
       isMaximized,
       mergedConstraints,
       playWindowCollapse,
+      restoreDefault,
       playWindowExpand,
       setWindowPosition,
       setWindowSize,

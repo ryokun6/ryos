@@ -68,7 +68,9 @@ export const useWindowManager = ({
     return {
       position: {
         x: isMobile ? 0 : 16 + offsetIndex * 32,
-        y: isMobile ? mobileY : 40 + safeTop + offsetIndex * 20,
+        y: getDesktopContentBounds().tabletop
+          ? chromeInsets.topInset
+          : isMobile ? mobileY : 40 + safeTop + offsetIndex * 20,
       },
       size: isMobile
         ? getMobileWindowSize(appId)
@@ -366,7 +368,7 @@ export const useWindowManager = ({
         const newX = clientX - dragOffset.x;
         const newY = clientY - dragOffset.y;
 
-        const { topInset: menuBarHeight } = computeInsets();
+        const { topInset: menuBarHeight, bottomInset } = computeInsets();
 
         // Play move sound once when movement begins
         if (!isMobile && !isMovePlayingRef.current) {
@@ -394,7 +396,9 @@ export const useWindowManager = ({
             viewportWidth: window.innerWidth,
             bounds,
           });
-          const maxY = window.innerHeight - 80; // Can drag down, keeping 80px visible at top
+          const maxY = bounds.tabletop
+            ? Math.max(menuBarHeight, window.innerHeight - bottomInset - windowSize.height)
+            : window.innerHeight - 80;
           const x = Math.min(Math.max(minX, newX), maxX);
           const y = Math.min(Math.max(menuBarHeight, newY), Math.max(0, maxY));
           applyLiveWindowPosition({ x, y });
@@ -449,7 +453,7 @@ export const useWindowManager = ({
             );
           } else if (resizeType.includes("w")) {
             const maxPossibleWidth = limitWidthToAppMax(
-              resizeStart.width + resizeStart.left,
+              resizeStart.width + resizeStart.left - (resizeBounds.tabletop ? minLeft : 0),
               appMaxWidth,
               window.innerWidth,
             );

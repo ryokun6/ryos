@@ -1,3 +1,4 @@
+import { getTabletopWindowInsets, subscribeTabletopScale } from "./useTabletop";
 import { useEffect } from "react";
 import { constrainOpenWindowsToViewport } from "@/stores/useAppStore";
 
@@ -18,19 +19,21 @@ export function subscribeWindowViewportConstraints(
     if (frame) return;
     frame = window.requestAnimationFrame(() => {
       frame = 0;
-      const key = `${window.innerWidth}|${window.innerHeight}`;
+      const key = `${window.innerWidth}|${window.innerHeight}|${getTabletopWindowInsets()?.top}`;
       if (key === lastViewportKey) return;
       lastViewportKey = key;
       onChange();
     });
   };
 
+  const unsubscribe = subscribeTabletopScale(schedule);
   window.addEventListener("resize", schedule);
   window.visualViewport?.addEventListener("resize", schedule);
   const media = window.matchMedia?.("(hover: none) and (pointer: coarse)");
   media?.addEventListener("change", schedule);
 
   return () => {
+    unsubscribe();
     if (frame) window.cancelAnimationFrame(frame);
     frame = 0;
     window.removeEventListener("resize", schedule);

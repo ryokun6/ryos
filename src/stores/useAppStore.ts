@@ -25,6 +25,7 @@ import {
   getDesktopContentBounds,
   type DesktopContentBounds,
 } from "@/utils/desktopContentBounds";
+import { getTabletopWindowInsets } from "@/hooks/useTabletop";
 import { readLiveWindowInsets, readLiveWindowSafeTop } from "@/utils/windowInsets";
 export type { AIModel } from "@/types/aiModels";
 
@@ -427,11 +428,12 @@ const createUseAppStore = () =>
           const offsetStep = 32;
           const isMobile =
             typeof window !== "undefined" && window.innerWidth < 768;
+          const tabletop = getTabletopWindowInsets();
           const safeTop = readLiveWindowSafeTop();
           const cfg = getWindowConfig(appId);
           const desktopPosition = {
             x: baseOffset + openInstances * offsetStep,
-            y: 40 + safeTop + openInstances * 20,
+            y: tabletop?.top ?? (40 + safeTop + openInstances * 20),
           };
           let desktopSize = cfg.defaultSize;
 
@@ -474,6 +476,10 @@ const createUseAppStore = () =>
               launchOrigin, // Store the position of the icon that launched this instance
             },
           } as typeof state.instances;
+          if (tabletop) {
+            const ctx = readWindowConstraintContext();
+            if (ctx) instances[createdId] = constrainInstanceGeometry(instances[createdId], ctx);
+          }
 
           const instanceOrder = [
             ...state.instanceOrder.filter((id) => id !== createdId),
