@@ -179,7 +179,7 @@ export function MacTopMenuBar({ children }: MacTopMenuBarProps) {
         height: menuBarBoxHeight,
         minHeight: menuBarBoxHeight,
         maxHeight: menuBarBoxHeight,
-        ...(tabletop && tabletopMenubarStyle(tabletop, menuBarHeight)),
+        ...(tabletop && tabletopMenubarStyle(tabletop, menuBarHeight, fillsSafeArea)),
         ...(raised
           ? {
               top: raised.top,
@@ -197,14 +197,10 @@ export function MacTopMenuBar({ children }: MacTopMenuBarProps) {
         scrollable={isPhone || !!tabletop}
         className={
           tabletop
-            ? "min-w-0 [&_[role=menuitem]]:px-[6px]! [&_[role=menuitem]]:touch-pan-x"
+            ? "min-w-0 [&_[role=menuitem]]:px-[var(--tabletop-menu-padding)]! [&_[role=menuitem]]:touch-pan-x"
             : undefined
         }
-        style={
-          tabletop
-            ? { ...noDragRegionStyle, zoom: 1 / tabletop.scale }
-            : noDragRegionStyle
-        }
+        style={noDragRegionStyle}
       >
         <Menubar className="flex items-stretch border-none bg-transparent space-x-0 p-0 rounded-none h-full">
           <AppleMenu />
@@ -245,7 +241,7 @@ export function MacTopMenuBar({ children }: MacTopMenuBarProps) {
         <CloudSyncIndicator />
         <ExposeButton />
         <VolumeControl />
-        <Clock enableCalendarOpen shortDateScale={tabletop?.scale} />
+        <Clock enableCalendarOpen shortDate={!!tabletop} />
         <SpotlightMenuBarButton />
       </div>
     </div>

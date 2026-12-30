@@ -325,9 +325,17 @@ export function statusPillRightClearance(viewportWidth: number): number {
 export function tabletopMenubarStyle(
   { scale, clearance }: TabletopLayout,
   contentHeight: string,
+  fillsSafeArea = false,
 ) {
+  // Centre opaque rows on the clock with 15pt of room on either side.
+  // Scale geometry only: the menu and date inherit the desktop zoom.
+  const bottom = `${63 / scale}px`;
   return {
-    "--menubar-safe-top": `calc(${48 / scale}px - ${contentHeight} / 2)`,
+    "--tabletop-menu-padding": `${6 / scale}px`,
+    "--menubar-safe-top": fillsSafeArea
+      ? `${33 / scale}px`
+      : `calc(${48 / scale}px - ${contentHeight} / 2)`,
+    ...(fillsSafeArea && { height: bottom, minHeight: bottom, maxHeight: bottom }),
     right: "0px",
     paddingRight: `${clearance / scale}px`,
   };
