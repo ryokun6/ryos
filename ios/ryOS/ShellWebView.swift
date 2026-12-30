@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
 /// desktop shell installs) and hands the shell its notification state.
 struct ShellWebView: UIViewControllerRepresentable {
     let shell: ShellViewModel
+    let tabletop: TabletopInput
+    let showsTabletop: Bool
     /// Top inset reported to the page in Duo poses: the measured system
     /// reserved band (~20pt, closed pose — taps below it, dead inside it).
     /// Zero on regular iPhone, where the natural status-bar inset already
@@ -30,7 +32,7 @@ struct ShellWebView: UIViewControllerRepresentable {
     var sideStatusBarHasCamera: Bool = false
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(shell: shell)
+        Coordinator(shell: shell, tabletop: tabletop)
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
@@ -40,6 +42,7 @@ struct ShellWebView: UIViewControllerRepresentable {
         // the document-start seed is the dock offset, not a zero that the
         // page would paint before the correction arrived.
         userContent.add(context.coordinator, name: "ryosBridge")
+        userContent.add(tabletop, contentWorld: .defaultClient, name: "tabletopTheme")
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -80,9 +83,11 @@ struct ShellWebView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ holder: UIViewController, context: Context) {
+        tabletop.setActive(showsTabletop)
         // Reaches the page only as env(safe-area-inset-top). The holder may
         // raise it to the bottom of the iPad window controls.
         if let holder = holder as? ShellWebHolderController {
+            holder.tabletopScale = showsTabletop ? ShellView.tabletopScale : 1
             holder.minimumTopInset = virtualTopInset
         }
         // The side-dock offset is measured from the holder's own safe area.
@@ -102,6 +107,7 @@ final class ShellWebHolderController: UIViewController {
     var onMeasuredGeometry: ((CGFloat, Bool, CGFloat) -> Void)?
     /// Geometry inset (the Duo band, or an iPad status bar the system did not
     /// report). The window controls can only raise it.
+    var tabletopScale: CGFloat = 1
     var minimumTopInset: CGFloat = 0 {
         didSet { if oldValue != minimumTopInset { applyTopInset() } }
     }
@@ -185,7 +191,8 @@ final class ShellWebHolderController: UIViewController {
         // top stacks a second status-bar of clearance (~118pt). iPad and
         // Duo still need the virtual path (system top stays 0 there).
         let wanted = max(minimumTopInset, measuredTop)
-        let floor = systemTop > 1 ? 0 : wanted
+        // The upper viewport is scaled but the physical status bar is not.
+        let floor = systemTop > 1 ? systemTop / tabletopScale - systemTop : wanted / tabletopScale
         publishSideStatus(side: side)
         if view.bounds.size != lastSize {
             lastSize = view.bounds.size
@@ -397,7 +404,10 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
     /// closed doesn't come straight back.
     private var declinedSaveUntil: Date?
 
-    init(shell: ShellViewModel) {
+    private let tabletop: TabletopInput
+
+    init(shell: ShellViewModel, tabletop: TabletopInput) {
+        self.tabletop = tabletop
         self.shell = shell
         super.init()
     }
@@ -439,6 +449,9 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
                 forMainFrameOnly: true
             )
         )
+        content.addUserScript(WKUserScript(source: DesktopBridge.tabletopScript,
+                                          injectionTime: .atDocumentEnd, forMainFrameOnly: true,
+                                          in: .defaultClient))
         webView.load(URLRequest(url: ShellViewModel.origin))
     }
 
@@ -455,6 +468,7 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     func attach(_ webView: WKWebView) {
         self.webView = webView
+        tabletop.webView = webView
 
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
@@ -784,6 +798,7 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
     /// — that is the watchdog's only strike condition (see ShellViewModel:
     /// boot-slow never counts, boot-broken does).
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        tabletop.documentReady()
         shell?.bootResourcesArrived()
         pushSideStatusBarExtent()
     }
@@ -1634,5 +1649,46 @@ private final class ImportBucket: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return urls
+    }
+}
+
+/// One channel for the lifetime of the main desktop. The client content world
+/// is isolated from the web app and never installed into subframes.
+@MainActor
+final class TabletopInput: NSObject, ObservableObject, WKScriptMessageHandler {
+    weak var webView: WKWebView?
+    @Published var theme = TabletopTheme()
+    private var active = false
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard active, message.frameInfo.isMainFrame, message.webView === webView,
+              let values = message.body as? [String], values.count == 3 else { return }
+        theme = TabletopTheme(id: values[0], dark: values[1] == "dark", glass: values[2] == "glass")
+    }
+
+    func setActive(_ enabled: Bool) {
+        guard enabled != active else { return }
+        active = enabled
+        if enabled { documentReady() }
+        else { call("disable") }
+    }
+
+    func documentReady() {
+        if active { call("enable", [ShellView.tabletopScale]) }
+    }
+
+    func call(_ action: String, _ args: [Any] = []) {
+        guard active || action == "disable",
+              let data = try? JSONSerialization.data(withJSONObject: args) else { return }
+        let params = String(decoding: data, as: UTF8.self)
+        let dismissKeyboard = action == "system" && (args.first as? Bool) == false
+        webView?.evaluateJavaScript("window.tabletop?.\(action)(...\(params))", in: nil,
+                                    in: .defaultClient) { [weak self] _ in
+            if dismissKeyboard, self?.active == true { self?.webView?.endEditing(true) }
+        }
+    }
+
+    func pointer(_ action: String, dx: CGFloat = 0, dy: CGFloat = 0) {
+        call("pointer", [action, dx, dy])
     }
 }

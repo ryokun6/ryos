@@ -4,6 +4,15 @@ signing:
     - com.ryo.lu.ryos
 build:
   script: |
+    swift scripts/make-icon.swift
+    airbuild-xcode install \
+      -project ryOS.xcodeproj \
+      -scheme ryOS \
+      DSTROOT="$PWD/.airbuild/artifacts/install"
+  artifact:
+    path: .airbuild/artifacts/install/Applications/ryOS.app
+release:
+  script: |
     rm -rf -- .airbuild/artifacts/ryOS.xcarchive
 
     # App icon: AppIconSource.png is the transparent master (the ryOS web

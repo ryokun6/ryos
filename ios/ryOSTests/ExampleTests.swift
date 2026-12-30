@@ -1,3 +1,4 @@
+import WebKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -180,5 +181,53 @@ struct StatusColumnTests {
         let island = CGRect(x: 140, y: 11, width: 122, height: 37)
         #expect(ShellView.liveSideStatusBottom(occlusions: [island], screen: CGSize(width: 402, height: 874), stripWidth: 0) == nil)
         #expect(ShellView.liveSideStatusBottom(occlusions: [], screen: cover, stripWidth: 84) == nil)
+    }
+}
+
+struct TabletopTests {
+    @Test @MainActor func followsInnerPortraitDivisionOnly() {
+        let inner = CGSize(width: 669, height: 951)
+        let fold = CGRect(x: 0, y: 449, width: 669, height: 40)
+        #expect(ShellView.desktopHeight(size: inner, division: fold) == 469)
+        #expect(ShellView.desktopHeight(size: inner, division: nil) == nil)
+        #expect(ShellView.desktopHeight(size: CGSize(width: 951, height: 669), division: fold) == nil)
+        #expect(ShellView.desktopHeight(size: CGSize(width: 466, height: 678), division: fold) == nil)
+        #expect(ShellView.desktopHeight(size: inner, division: CGRect(x: 324, y: 0, width: 20, height: 951)) == nil)
+    }
+}
+
+extension TabletopTests {
+    @Test @MainActor func webEditingAndTrackpad() async throws {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let bridge = TabletopInput()
+        web.configuration.userContentController.add(bridge, contentWorld: .defaultClient, name: "tabletopTheme")
+        let script = DesktopBridge.tabletopScript + #"""
+        document.body.innerHTML = '<textarea inputmode="text"></textarea><input type="password"><div id="list" style="position:fixed;inset:0;overflow:auto"><div style="height:1800px"></div></div>';
+        const input = document.querySelector('textarea');
+        const list = document.querySelector('#list');
+        let clicks = 0;
+        list.addEventListener('click', () => clicks++);
+        tabletop.enable(0.72);
+        input.focus();
+        // The test web view has no key window to send focus events.
+        input.dispatchEvent(new FocusEvent('focus'));
+        const mode = input.inputMode;
+        for (const key of ['H','i','x','Backspace','Enter','!']) tabletop.type(key);
+        tabletop.pointer('move',100,20);
+        tabletop.pointer('down');
+        tabletop.pointer('move',50,100);
+        tabletop.pointer('up');
+        const afterDrag = clicks;
+        tabletop.pointer('click');
+        tabletop.pointer('scroll',0,-100);
+        const scroll = list.scrollTop;
+        const password = document.querySelector('input');
+        password.focus();
+        tabletop.type('A');
+        tabletop.disable();
+        return [input.value, mode, input.inputMode, password.value, password.inputMode, String(afterDrag), String(clicks), String(scroll)];
+        """#
+        let result = try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient)
+        #expect(result as? [String] == ["Hi\n!", "none", "text", "", "", "0", "1", "100"])
     }
 }
