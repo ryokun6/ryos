@@ -430,7 +430,7 @@ private struct LightAquaSurface: View {
                             UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 12)
                                 .fill(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.3)], startPoint: .top, endPoint: .bottom))
                                 .frame(height: pill ? 14 : min(12, g.size.height * 0.33))
-                                .padding(.horizontal, 5)
+                                .padding(.horizontal, pill ? 6 : 5)
                                 .padding(.top, pill ? 4 : 2)
                             Spacer(minLength: 0)
                             RoundedRectangle(cornerRadius: 4)
