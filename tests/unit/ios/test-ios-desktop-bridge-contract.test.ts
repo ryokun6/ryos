@@ -60,7 +60,7 @@ function swiftSwitchCases(source: string, functionName: string): Set<string> {
   if (start === -1) throw new Error(`${functionName} not found`);
   const body = source.slice(start, source.indexOf("\n    }\n", start));
   const names = new Set<string>();
-  for (const line of body.matchAll(/^\s*case ((?:"[^"]+",?\s*)+):/gm)) {
+  for (const line of body.matchAll(/^\s*case ((?:"[^"]+",?\s*)+)(?:where [^:\n]+)?:/gm)) {
     for (const name of line[1].matchAll(/"([^"]+)"/g)) names.add(name[1]);
   }
   return names;
@@ -76,6 +76,7 @@ interface ShellPage {
       platform: string;
       capabilities?: unknown;
     };
+    __ryosTabletop: (action: string, ...args: unknown[]) => void;
     __ryosReply: (payload: unknown) => void;
     __ryosEmitOpenRoom: (roomId: string | null) => void;
     __ryosEmitAuthPopupStatus: (status: unknown) => void;
@@ -123,6 +124,7 @@ function loadShellPage(options: ShellPageOptions = {}): ShellPage {
     },
   };
   const fakeDocument = {
+    documentElement: document.createElement("html"),
     readyState: "loading",
     hidden: false,
     addEventListener: (type: string, cb: () => void) => {
@@ -196,6 +198,7 @@ describe("injected bridge surface", () => {
 
   test("every method the web client relies on is present", () => {
     for (const method of [
+      "connectTabletop",
       "canShowNotifications",
       "shouldShowNativeNotification",
       "showNotification",
@@ -226,17 +229,38 @@ describe("injected bridge surface", () => {
     expect(typeof page.window.__ryosEmitAuthPopupStatus).toBe("function");
   });
 
+  test("connectTabletop forwards layouts and posts readiness until unsubscribed", () => {
+    const layouts: unknown[] = [];
+    const unsubscribe = page.window.ryosDesktop.connectTabletop({
+      layout: (value: unknown) => layouts.push(value),
+    }) as () => void;
+    expect(typeof unsubscribe).toBe("function");
+    expect(page.posted).toEqual([{ kind: "tabletop-ready", ready: true }]);
+
+    const layout = { scale: 1, clearance: 114 };
+    page.window.__ryosTabletop("layout", layout);
+    unsubscribe();
+    page.window.__ryosTabletop("layout", null);
+    expect(layouts).toEqual([layout]);
+    expect(page.posted).toEqual([
+      { kind: "tabletop-ready", ready: true },
+      { kind: "tabletop-theme", theme: ["macosx", "light", ""] },
+      { kind: "tabletop-ready", ready: false },
+    ]);
+    for (const { kind } of page.posted) expect(NATIVE_MESSAGE_KINDS).toContain(kind);
+  });
+
   test("native handles every invoke and message kind the script posts", () => {
     const api = page.window.ryosDesktop;
     for (const [name, fn] of Object.entries(api)) {
-      if (typeof fn !== "function" || name.startsWith("on")) continue;
+      if (typeof fn !== "function" || name.startsWith("on") || name === "connectTabletop") continue;
       void (fn as (...args: unknown[]) => Promise<unknown>)({}, {}).catch(() => {});
     }
     const posted = new Set(invokes(page).map(([name]) => name as string));
     expect(posted.size).toBeGreaterThan(10);
     for (const name of posted) expect(NATIVE_INVOKES).toContain(name);
 
-    const kinds = INJECTED_JS.matchAll(/post\(\{ kind: '([^']+)'/g);
+    const kinds = INJECTED_JS.matchAll(/post\(\{\s*kind:\s*'([^']+)'/g);
     for (const [, kind] of kinds) expect(NATIVE_MESSAGE_KINDS).toContain(kind);
   });
 
