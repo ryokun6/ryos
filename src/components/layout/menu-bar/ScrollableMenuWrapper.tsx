@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useIsPhone } from "@/hooks/useIsPhone";
 
 const ScrollingContext = React.createContext<{
   isScrolling: boolean;
@@ -16,14 +15,15 @@ const NON_SCROLLING_CONTEXT_VALUE = {
 
 export function ScrollableMenuWrapper({
   children,
+  scrollable,
   style,
   className,
 }: {
   children: React.ReactNode;
+  scrollable: boolean;
   style?: React.CSSProperties;
   className?: string;
 }) {
-  const isPhone = useIsPhone();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollLeft, setScrollLeft] = useState(0);
   const [scrollWidth, setScrollWidth] = useState(0);
@@ -95,6 +95,9 @@ export function ScrollableMenuWrapper({
     const resizeObserver = new ResizeObserver(updateScrollState);
     if (scrollRef.current) {
       resizeObserver.observe(scrollRef.current);
+      // Changing the foreground app can resize titles without resizing the strip.
+      const titles = scrollRef.current.firstElementChild;
+      if (titles) resizeObserver.observe(titles);
     }
     return () => {
       resizeObserver.disconnect();
@@ -102,14 +105,16 @@ export function ScrollableMenuWrapper({
         clearTimeout(scrollTimeoutRef.current);
         scrollTimeoutRef.current = null;
       }
+      hadRecentScrollRef.current = false;
+      touchStateRef.current = null;
     };
-  }, [updateScrollState]);
+  }, [scrollable, updateScrollState]);
 
   const canScrollLeft = scrollLeft > 0;
   const canScrollRight = scrollLeft < scrollWidth - clientWidth - 1;
 
   const maskImage = useMemo(() => {
-    if (!isPhone || scrollWidth <= clientWidth) {
+    if (!scrollable || scrollWidth <= clientWidth) {
       return undefined;
     }
     
@@ -126,7 +131,7 @@ export function ScrollableMenuWrapper({
       return `linear-gradient(to right, black 0%, black calc(100% - ${fadeWidth}px), transparent 100%)`;
     }
     return undefined;
-  }, [canScrollLeft, canScrollRight, clientWidth, isPhone, scrollWidth]);
+  }, [canScrollLeft, canScrollRight, clientWidth, scrollable, scrollWidth]);
 
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
     const touch = e.touches[0];
@@ -173,7 +178,7 @@ export function ScrollableMenuWrapper({
     [preventInteraction, scrollLeft, scrollWidth, clientWidth]
   );
 
-  if (!isPhone) {
+  if (!scrollable) {
     return (
       <ScrollingContext.Provider value={NON_SCROLLING_CONTEXT_VALUE}>
         <div className={`flex items-stretch h-full${className ? ` ${className}` : ""}`} style={style}>

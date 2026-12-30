@@ -1,3 +1,5 @@
+import type { TabletopLayout } from "@/hooks/useTabletop";
+
 /**
  * Horizontal edge clearance for full-bleed shell chrome.
  *
@@ -316,6 +318,19 @@ export function statusPillRightClearance(viewportWidth: number): number {
     0,
     viewportWidth - INNER_STATUS_PILL_LEFT_PX + STATUS_PILL_CLEARANCE_PX,
   );
+}
+
+/** The scaled desktop shares a baseline with the unscaled system clock.
+ * Override the safe top locally so both inset and opaque bars use it. */
+export function tabletopMenubarStyle(
+  { scale, clearance }: TabletopLayout,
+  contentHeight: string,
+) {
+  return {
+    "--menubar-safe-top": `calc(${48 / scale}px - ${contentHeight} / 2)`,
+    right: "0px",
+    paddingRight: `${clearance / scale}px`,
+  };
 }
 
 /**

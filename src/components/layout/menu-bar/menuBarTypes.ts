@@ -8,4 +8,6 @@ export interface MenuBarProps {
 export interface ClockProps {
   enableExposeToggle?: boolean;
   enableCalendarOpen?: boolean;
+  /** Desktop scale when the native clock already displays the time. */
+  shortDateScale?: number;
 }

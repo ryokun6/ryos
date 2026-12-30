@@ -6,6 +6,7 @@ import { useAppStoreShallow } from "@/stores/useAppStore";
 import { useDisplaySettingsStoreShallow } from "@/stores/useDisplaySettingsStore";
 import { useThemeFlags } from "@/hooks/useThemeFlags";
 import { useWallpaperMenubarText } from "@/hooks/useWallpaperMenubarText";
+import { useTabletop } from "@/hooks/useTabletop";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { hasDesktopWindowChrome, isDesktopWindows, isIosShell } from "@/utils/platform";
 import { getTranslatedAppName } from "@/utils/i18n";
@@ -30,6 +31,7 @@ import {
   menubarHorizontalPadding,
   menubarPaddingTop,
   raisedMenubarBox,
+  tabletopMenubarStyle,
 } from "./menubarEdgePadding";
 import { useRaisedMenubarBesideStatusPill } from "./useRaisedMenubarBesideStatusPill";
 
@@ -75,6 +77,7 @@ export function MacTopMenuBar({ children }: MacTopMenuBarProps) {
     }
   }, [iosShell, glassMenubarTone]);
   const isPhone = useIsPhone();
+  const tabletop = useTabletop();
   const hasWindowChrome = hasDesktopWindowChrome();
   const showDesktopDragDebugZone = shouldShowDesktopDragDebugZone({
     isDesktopApp: hasWindowChrome,
@@ -108,13 +111,19 @@ export function MacTopMenuBar({ children }: MacTopMenuBarProps) {
   // system clock and wi-fi pill. 0 (no change) everywhere else.
   const raisedViewportWidth = useRaisedMenubarBesideStatusPill(iosShell);
   const raised =
-    raisedViewportWidth > 0
+    !tabletop && raisedViewportWidth > 0
       ? raisedMenubarBox({
           fillsSafeArea,
           contentHeight: menuBarHeight,
           viewportWidth: raisedViewportWidth,
         })
       : null;
+
+  const statusSpacing = tabletop
+    ? "shrink-0 ml-1"
+    : isPhone
+      ? "flex-shrink-0 pl-1 pr-0.5"
+      : "ml-auto";
 
   return (
     <div
@@ -170,6 +179,7 @@ export function MacTopMenuBar({ children }: MacTopMenuBarProps) {
         height: menuBarBoxHeight,
         minHeight: menuBarBoxHeight,
         maxHeight: menuBarBoxHeight,
+        ...(tabletop && tabletopMenubarStyle(tabletop, menuBarHeight)),
         ...(raised
           ? {
               top: raised.top,
@@ -183,7 +193,19 @@ export function MacTopMenuBar({ children }: MacTopMenuBarProps) {
           : {}),
       }}
     >
-      <ScrollableMenuWrapper style={noDragRegionStyle}>
+      <ScrollableMenuWrapper
+        scrollable={isPhone || !!tabletop}
+        className={
+          tabletop
+            ? "min-w-0 [&_[role=menuitem]]:px-[6px]! [&_[role=menuitem]]:touch-pan-x"
+            : undefined
+        }
+        style={
+          tabletop
+            ? { ...noDragRegionStyle, zoom: 1 / tabletop.scale }
+            : noDragRegionStyle
+        }
+      >
         <Menubar className="flex items-stretch border-none bg-transparent space-x-0 p-0 rounded-none h-full">
           <AppleMenu />
           {isMacOSTheme && hasActiveApp && foregroundInstance && (
@@ -216,14 +238,14 @@ export function MacTopMenuBar({ children }: MacTopMenuBarProps) {
         />
       )}
       <div
-        className={`menubar-status-controls ${isPhone ? "flex-shrink-0 pl-1 pr-0.5" : "ml-auto"} flex items-center h-full`}
+        className={`menubar-status-controls ${statusSpacing} flex items-center h-full`}
         style={noDragRegionStyle}
       >
         <OfflineIndicator />
         <CloudSyncIndicator />
         <ExposeButton />
         <VolumeControl />
-        <Clock enableCalendarOpen />
+        <Clock enableCalendarOpen shortDateScale={tabletop?.scale} />
         <SpotlightMenuBarButton />
       </div>
     </div>

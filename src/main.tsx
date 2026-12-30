@@ -23,8 +23,10 @@ import { createClientLogger } from "./utils/logger";
 import { removeStaleStorageKeys } from "./utils/storageKeys";
 import { installPersistEpochListener } from "./utils/persistWriteQueue";
 import { markIosShellDocument } from "./utils/platform";
+import { connectTabletop } from "./hooks/useTabletop";
 
 markIosShellDocument();
+const disconnectTabletop = connectTabletop();
 
 const bootstrapLog = createClientLogger("Bootstrap");
 
@@ -189,6 +191,7 @@ window.addEventListener("vite:preloadError", handlePreloadError);
 // HMR cleanup - prevent listener stacking during development
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
+    disconnectTabletop?.();
     window.removeEventListener("vite:preloadError", handlePreloadError);
   });
 }

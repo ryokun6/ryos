@@ -8,6 +8,7 @@ import {
   raisedMenubarBox,
   shouldRaiseMenubarBesideStatusPill,
   statusPillRightClearance,
+  tabletopMenubarStyle,
   windowSafeTopBesideStatusPill,
 } from "../../../src/components/layout/menu-bar/menubarEdgePadding";
 
@@ -110,6 +111,24 @@ describe("menubar beside the status pill (inner display upright)", () => {
       "calc(47px - (var(--os-metrics-menubar-height)) / 2)",
     );
     expect(box.paddingRight).toBe("calc(139px + 0.5rem)");
+  });
+});
+
+describe("menubar beside the native clock (tabletop)", () => {
+  test("centres the row at 48pt and reserves the shell clearance exactly once", () => {
+    const scale = 0.72;
+    const style = tabletopMenubarStyle({ scale, clearance: 114 }, "25px");
+    expect(style["--menubar-safe-top"]).toBe(`calc(${48 / scale}px - 25px / 2)`);
+    expect(style.right).toBe("0px");
+    expect(parseFloat(style.paddingRight) * scale).toBeCloseTo(114);
+  });
+
+  test("tracks a changed clearance and the active theme height", () => {
+    expect(tabletopMenubarStyle({ scale: 0.8, clearance: 120 }, "30px")).toEqual({
+      "--menubar-safe-top": "calc(60px - 30px / 2)",
+      right: "0px",
+      paddingRight: "150px",
+    });
   });
 });
 
