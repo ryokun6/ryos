@@ -143,6 +143,8 @@ export interface RyosAuthSheetOptions {
 export interface RyosDesktopApi {
   /** Electron reports `process.platform`; the iOS WKWebView shell reports `"ios"`. */
   platform: NodeJS.Platform | "ios";
+  /** New iOS shells only. Register once, replay the current layout, unsubscribe on teardown. */
+  connectTabletop?: (client: import("@/hooks/useTabletop").TabletopClient) => () => void;
   /**
    * Declared shell features. Electron builds that predate this field omit it;
    * see `resolveDesktopCapabilities` for the fallback.

@@ -11,7 +11,11 @@ import {
 } from "@/lib/timezoneConfig";
 import type { ClockProps } from "./menuBarTypes";
 
-export function Clock({ enableExposeToggle = false, enableCalendarOpen = false }: ClockProps) {
+export function Clock({
+  enableExposeToggle = false,
+  enableCalendarOpen = false,
+  shortDateScale,
+}: ClockProps) {
   const [time, setTime] = useState(() => new Date());
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const { isWindowsTheme, isMacOSTheme } = useThemeFlags();
@@ -64,7 +68,12 @@ export function Clock({ enableExposeToggle = false, enableCalendarOpen = false }
 
   let displayTime: string;
 
-  if (isWindowsTheme) {
+  if (shortDateScale) {
+    displayTime = formatInTimeZone(time, timeZone, currentLocale, {
+      month: "short",
+      day: "numeric",
+    });
+  } else if (isWindowsTheme) {
     // For XP/98 themes: use 24h for locales that prefer it, otherwise 12h
     displayTime = prefers24Hour ? formatTime24h() : formatTime12h();
   } else if (viewportWidth < 420) {
@@ -112,8 +121,9 @@ export function Clock({ enableExposeToggle = false, enableCalendarOpen = false }
     // biome-ignore lint/a11y/noStaticElementInteractions: Window drag handle for desktop shell
     <div
       role="presentation"
-      className={`${isWindowsTheme ? "" : "ml-auto mr-1 sm:mr-2"} whitespace-nowrap`}
+      className={`${shortDateScale ? "order-last" : isWindowsTheme ? "" : "ml-auto mr-1 sm:mr-2"} whitespace-nowrap`}
       style={{
+        fontSize: shortDateScale ? `${13 / shortDateScale}px` : undefined,
         textShadow: isMacOSTheme
           ? "0 2px 3px rgba(0, 0, 0, 0.25)"
           : undefined,

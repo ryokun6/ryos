@@ -5,6 +5,7 @@ import { OsIconLabel } from "@/components/shared/OsIconLabel";
 import { getAppIconPath } from "@/config/appRegistry";
 import { getTranslatedAppName } from "@/utils/i18n";
 import type { FileSystemItem } from "@/stores/useFilesStore";
+import { useTabletop } from "@/hooks/useTabletop";
 import { cn } from "@/lib/utils";
 import { OS_SHELL_TEXT_SCALE_CLASS } from "@/lib/themeChrome";
 import { prefetchAppChunk } from "@/config/lazyAppComponent";
@@ -247,6 +248,7 @@ export const DesktopIconGrid = memo(function DesktopIconGrid({
   onAppDoubleClick,
   onTrashDoubleClick,
 }: DesktopIconGridProps) {
+  const tabletop = useTabletop();
   const selectedSet = useMemo(
     () => new Set(selectedItemIds),
     [selectedItemIds]
@@ -274,6 +276,11 @@ export const DesktopIconGrid = memo(function DesktopIconGrid({
               paddingLeft: "calc(0.25rem + var(--desktop-content-left, 0px))",
               paddingRight: "calc(0.5rem + var(--desktop-content-right, 0px))",
               paddingBottom: "env(safe-area-inset-bottom, 0px)",
+              ...(tabletop && {
+                "--menubar-safe-top": "0px",
+                paddingTop: `${11 / tabletop.scale}px`,
+                paddingRight: `${tabletop.clearance / tabletop.scale}px`,
+              }),
             }
           : {
               height: "calc(100% - 2rem - var(--menubar-safe-top, 0px))",
