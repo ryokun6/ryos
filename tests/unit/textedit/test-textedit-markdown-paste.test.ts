@@ -1,10 +1,13 @@
 #!/usr/bin/env bun
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { Editor } from "@tiptap/core";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
+import {
+  installHappyDom,
+  uninstallHappyDom,
+} from "../../helpers/register-happy-dom";
 import { ensureTestLocalStorage } from "../../setup";
 import { handleMarkdownPaste } from "../../../src/apps/textedit/extensions/MarkdownPaste";
 import {
@@ -54,16 +57,14 @@ function clipboardData(values: Record<string, string>) {
   };
 }
 
+let installedHappyDom = false; // pragma: allowlist secret
+
 beforeAll(() => {
-  if (!GlobalRegistrator.isRegistered) {
-    GlobalRegistrator.register();
-  }
+  installedHappyDom = installHappyDom();
 });
 
-afterAll(() => {
-  if (GlobalRegistrator.isRegistered) {
-    GlobalRegistrator.unregister();
-  }
+afterAll(async () => {
+  await uninstallHappyDom(installedHappyDom);
   ensureTestLocalStorage();
 });
 
@@ -177,6 +178,24 @@ const ready = true;
 });
 
 describe("TextEdit Markdown paste security and persistence", () => {
+  test("preserves leading block tags when DOMPurify runs against happy-dom", async () => {
+    const nodeNameGetter = Object.getOwnPropertyDescriptor(
+      Node.prototype,
+      "nodeName"
+    )?.get;
+    expect(nodeNameGetter?.call(document.createElement("h1"))).toBe("H1");
+    expect(nodeNameGetter?.call(document.createTextNode("hi"))).toBe("#text");
+
+    const { default: DOMPurify } = await import("dompurify");
+    const purifier =
+      typeof DOMPurify.sanitize === "function"
+        ? DOMPurify
+        : (DOMPurify as unknown as (win: Window) => typeof DOMPurify)(window);
+    expect(purifier.sanitize("<h1>Title</h1>\n<ul><li>Item</li></ul>")).toBe(
+      "<h1>Title</h1>\n<ul><li>Item</li></ul>"
+    );
+  });
+
   test("drops raw HTML, event handlers, and unsafe link protocols", () => {
     const html = markdownToSafeHtml(`# Safe
 

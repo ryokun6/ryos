@@ -130,22 +130,48 @@ export function getMarkdownTextForPaste(
   return isMeaningfulMarkdown(markdown) ? markdown : null;
 }
 
+let fallbackDomPurify: { window: Window; purify: typeof DOMPurify } | null = null;
+
+function resolveDomPurify(): typeof DOMPurify | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  if (typeof DOMPurify.sanitize === "function") {
+    return DOMPurify;
+  }
+
+  if (typeof DOMPurify === "function") {
+    if (fallbackDomPurify?.window === window) {
+      return fallbackDomPurify.purify;
+    }
+
+    const created = (
+      DOMPurify as unknown as (win: Window) => typeof DOMPurify
+    )(window);
+    if (typeof created?.sanitize === "function") {
+      fallbackDomPurify = { window, purify: created };
+      return created;
+    }
+  }
+
+  return null;
+}
+
 /**
  * Parses CommonMark + GFM without passing raw HTML into the output, then
  * applies a strict DOMPurify allowlist as a browser-side defense in depth.
  */
 export function markdownToSafeHtml(markdown: string): string {
   const generatedHtml = String(markdownProcessor.processSync(markdown));
+  const purifier = resolveDomPurify();
 
-  if (
-    typeof window === "undefined" ||
-    typeof DOMPurify.sanitize !== "function"
-  ) {
+  if (!purifier) {
     return generatedHtml;
   }
 
   return String(
-    DOMPurify.sanitize(generatedHtml, {
+    purifier.sanitize(generatedHtml, {
       ALLOWED_ATTR: SAFE_MARKDOWN_ATTRIBUTES,
       ALLOWED_TAGS: SAFE_MARKDOWN_TAGS,
       ALLOW_ARIA_ATTR: false,

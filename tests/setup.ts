@@ -4,6 +4,9 @@ import {
   flushDebouncedPersistWrites,
   resetDebouncedPersistWritesForTests,
 } from "../src/utils/debouncedPersistStorage";
+import { patchHappyDomNodeName } from "./helpers/register-happy-dom";
+
+patchHappyDomNodeName();
 
 // fake-indexeddb schedules requests with setImmediate. On Bun 1.4 that waits
 // out the poll phase whenever any timer is pending, so each IndexedDB open
