@@ -179,7 +179,7 @@ export function MacTopMenuBar({ children }: MacTopMenuBarProps) {
         height: menuBarBoxHeight,
         minHeight: menuBarBoxHeight,
         maxHeight: menuBarBoxHeight,
-        ...(tabletop && tabletopMenubarStyle(tabletop, menuBarHeight, fillsSafeArea)),
+        ...(tabletop && tabletopMenubarStyle(tabletop, menuBarHeight)),
         ...(raised
           ? {
               top: raised.top,
