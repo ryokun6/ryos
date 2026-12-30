@@ -123,8 +123,21 @@ describe("menubar beside the native clock (tabletop)", () => {
     expect(parseFloat(style.paddingRight) * scale).toBeCloseTo(114);
   });
 
+  test("opaque tabletop bar ends at 63pt, keeping text centred on the 48pt clock", () => {
+    const scale = 0.72;
+    const style = tabletopMenubarStyle({ scale, clearance: 114 }, "25px", true);
+    const top = parseFloat(style["--menubar-safe-top"]) * scale;
+    const bottom = parseFloat(style.height!) * scale;
+    expect(bottom).toBeCloseTo(63);
+    expect((top + bottom) / 2).toBeCloseTo(48);
+    expect(parseFloat(style["--tabletop-menu-padding"]) * scale).toBeCloseTo(6);
+    expect(style.minHeight).toEqual(style.height);
+    expect(style.maxHeight).toEqual(style.height);
+  });
+
   test("tracks a changed clearance and the active theme height", () => {
     expect(tabletopMenubarStyle({ scale: 0.8, clearance: 120 }, "30px")).toEqual({
+      "--tabletop-menu-padding": "7.5px",
       "--menubar-safe-top": "calc(60px - 30px / 2)",
       right: "0px",
       paddingRight: "150px",

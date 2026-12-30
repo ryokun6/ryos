@@ -14,7 +14,7 @@ import type { ClockProps } from "./menuBarTypes";
 export function Clock({
   enableExposeToggle = false,
   enableCalendarOpen = false,
-  shortDateScale,
+  shortDate,
 }: ClockProps) {
   const [time, setTime] = useState(() => new Date());
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
@@ -68,7 +68,7 @@ export function Clock({
 
   let displayTime: string;
 
-  if (shortDateScale) {
+  if (shortDate) {
     displayTime = formatInTimeZone(time, timeZone, currentLocale, {
       month: "short",
       day: "numeric",
@@ -121,9 +121,9 @@ export function Clock({
     // biome-ignore lint/a11y/noStaticElementInteractions: Window drag handle for desktop shell
     <div
       role="presentation"
-      className={`${shortDateScale ? "order-last" : isWindowsTheme ? "" : "ml-auto mr-1 sm:mr-2"} whitespace-nowrap`}
+      className={`${shortDate ? "order-last" : isWindowsTheme ? "" : "ml-auto mr-1 sm:mr-2"} whitespace-nowrap`}
       style={{
-        fontSize: shortDateScale ? `${13 / shortDateScale}px` : undefined,
+        fontSize: shortDate ? "13px" : undefined,
         textShadow: isMacOSTheme
           ? "0 2px 3px rgba(0, 0, 0, 0.25)"
           : undefined,
