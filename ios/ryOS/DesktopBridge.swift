@@ -70,8 +70,37 @@ enum DesktopBridge {
       function batteryChargingTime() {
         return battery.charging && battery.level >= 1 ? 0 : Infinity;
       }
+      // Only a compatible web client opts in. No input listeners or DOM
+      // styling here: the desktop owns focus, editing, menus and the pointer.
+      let tabletopClient;
+      function sendTheme() {
+        const {osTheme, osColorScheme, osAquaMaterial} = document.documentElement.dataset;
+        post({kind:'tabletop-theme', theme:[osTheme || 'macosx', osColorScheme || 'light', osAquaMaterial || '']});
+      }
+      const themeObserver = new MutationObserver(sendTheme);
+      window.__ryosTabletop = function(action, ...args) {
+        if (!tabletopClient) return;
+        if (action === 'layout') {
+          themeObserver.disconnect();
+          if (args[0]) {
+            themeObserver.observe(document.documentElement, {attributeFilter:['data-os-theme','data-os-color-scheme','data-os-aqua-material']});
+            sendTheme();
+          }
+        }
+        tabletopClient[action](...args);
+      };
       window.ryosDesktop = {
         platform: 'ios',
+        connectTabletop(client) {
+          tabletopClient = client;
+          post({kind:'tabletop-ready', ready:true});
+          return () => {
+            if (tabletopClient !== client) return;
+            themeObserver.disconnect();
+            tabletopClient = null;
+            post({kind:'tabletop-ready', ready:false});
+          };
+        },
         isFullscreen: function () { return invoke('isFullscreen'); },
         onFullscreenChange: function () { return function () {}; },
         toggleMaximize: function () { return invoke('toggleMaximize'); },
@@ -292,277 +321,4 @@ enum DesktopBridge {
       });
     })();
     """
-}
-
-// Runs in an isolated content world in the main frame. No event logging,
-// clipboard access, bridge methods callable by the page, or text mirroring.
-extension DesktopBridge {
-    static let tabletopScript = #"""
-    (() => {
-      let cursor, pressed, hover, editing, oldMode, lastClick, lastTime, clicks;
-      let x, y, menuStyle, dateTimer;
-      const field = node => node?.isContentEditable || node?.matches?.(
-        'textarea, input:not([type]), input:is([type=text],[type=email],[type=search],[type=url],[type=tel],[type=number])');
-      function restore() {
-        if (!editing) return;
-        if (editing.inputMode === 'none') {
-          if (oldMode == null) editing.removeAttribute('inputmode');
-          else editing.setAttribute('inputmode', oldMode);
-        }
-        editing = null;
-      }
-      function prepare(node) {
-        if (node === editing) return;
-        restore();
-        if (!field(node)) return;
-        editing = node;
-        oldMode = node.getAttribute('inputmode');
-        node.inputMode = 'none';
-      }
-      const focus = e => prepare(e.target);
-      const touch = e => {
-        if (field(e.target)) prepare(e.target);
-      };
-      function position() {
-        x = Math.max(0, Math.min(innerWidth - 1, x));
-        y = Math.max(0, Math.min(innerHeight - 1, y));
-        cursor.style.transform = `translate(${x}px,${y}px)`;
-      }
-      const theme = () => {
-        const {osTheme,osColorScheme,osAquaMaterial} = document.documentElement.dataset;
-        window.webkit.messageHandlers.tabletopTheme.postMessage([osTheme || 'macosx',osColorScheme || 'light',osAquaMaterial || '']);
-      };
-      const observer = new MutationObserver(theme);
-      function inset(right) {
-        document.documentElement.style.setProperty('--tabletop-pill', `${right}px`);
-      }
-      // Use the existing ScrollableMenuWrapper: only its titles pan, with
-      // the phone menu’s 24pt fade on edges where more items are available.
-      function fadeMenus() {
-        const strip = document.querySelector('.mac-top-menubar > div:first-child');
-        if (!strip) return;
-        const start = strip.scrollLeft > 1;
-        const end = strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1;
-        const mask = start || end ? `linear-gradient(to right,${start ? 'transparent,black 24px' : 'black'},${end ? 'black calc(100% - 24px),transparent' : 'black'})` : 'none';
-        if (strip.style.maskImage !== mask) strip.style.maskImage = mask;
-      }
-      const menuSize = new ResizeObserver(fadeMenus);
-      let observedStrip;
-      function watchMenu() {
-        const strip = document.querySelector('.mac-top-menubar > div:first-child');
-        if (observedStrip === strip) return;
-        menuSize.disconnect();
-        observedStrip = strip;
-        if (strip) {
-          menuSize.observe(strip);
-          if (strip.firstElementChild) menuSize.observe(strip.firstElementChild);
-        }
-      }
-      const menus = new MutationObserver(watchMenu);
-      function enable(scale, right) {
-        inset(right);
-        if (cursor) return;
-        // The resized layout no longer passes the web client's upright
-        // aspect-ratio test. Reuse its menu, in desktop CSS coordinates.
-        menuStyle = document.createElement('style');
-        menuStyle.textContent = `
-          .mac-top-menubar {
-            --menubar-safe-top: calc(${48 / scale}px - var(--os-metrics-menubar-height, 25px) / 2) !important;
-            right:0 !important;
-            padding-right: var(--tabletop-pill) !important;
-          }
-          .desktop-background > .items-start.pt-2 {
-            --menubar-safe-top:0px;
-            padding-top:${11 / scale}px !important;
-            padding-right:var(--tabletop-pill) !important;
-          }
-          .mac-top-menubar > div:first-child {
-            flex:1 1 0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none;
-            overscroll-behavior-x:contain; touch-action:pan-x; min-width:0; zoom:${1 / scale};
-          }
-          .mac-top-menubar > div:first-child [role=menubar] {min-width:max-content}
-          .mac-top-menubar [role=menuitem] {padding-inline:6px !important; touch-action:pan-x}
-          .mac-top-menubar .menubar-status-controls {flex-shrink:0; margin-left:4px; padding-right:0 !important}
-          .mac-top-menubar .menubar-status-controls > [role=presentation].whitespace-nowrap {order:99; margin:0 !important; padding-right:0 !important}
-          .mac-top-menubar .menubar-status-controls > [role=presentation].whitespace-nowrap {
-            font-size:0 !important;
-          }
-          .mac-top-menubar .menubar-status-controls > [role=presentation].whitespace-nowrap::after {
-            content:var(--tabletop-day);font-size:${13 / scale}px;
-          }
-        `;
-        const day = () => {
-          const date = new Date().toLocaleDateString(document.documentElement.lang || undefined, {month:'short',day:'numeric'});
-          document.documentElement.style.setProperty('--tabletop-day',JSON.stringify(date));
-        };
-        document.addEventListener('scroll',fadeMenus,true);
-        menus.observe(document.body,{childList:true,subtree:true});
-        watchMenu();
-        day();
-        dateTimer = setInterval(day,60000);
-        document.head.append(menuStyle);
-        observer.observe(document.documentElement,{attributeFilter:['data-os-theme','data-os-color-scheme','data-os-aqua-material']});
-        theme();
-        cursor = document.createElement('div');
-        cursor.style.cssText = 'position:fixed;top:0;left:0;pointer-events:none;z-index:2147483647;filter:drop-shadow(0 1px 2px #0006)';
-        cursor.setAttribute('aria-hidden','true');
-        cursor.innerHTML = `<svg width="${18 / scale}" height="${23 / scale}" viewBox="0 0 22 28"><path d="M1 1L1 23L6 18L10 27L15 25L11 16L20 16Z" stroke="white" stroke-width="1.6" stroke-linejoin="round" fill="black"/></svg>`;
-        document.documentElement.append(cursor);
-        x = innerWidth / 2; y = innerHeight / 2;
-        position();
-        addEventListener('resize', position);
-        addEventListener('focus', focus, true);
-        addEventListener('pointerdown', touch, true);
-        addEventListener('blur', restore, true);
-        prepare(document.activeElement);
-      }
-      function disable() {
-        if (!cursor) return;
-        if (pressed) pointer('up');
-        removeEventListener('resize', position);
-        removeEventListener('focus', focus, true);
-        removeEventListener('pointerdown', touch, true);
-        removeEventListener('blur', restore, true);
-        restore();
-        observer.disconnect();
-        menus.disconnect();
-        menuSize.disconnect();
-        observedStrip = null;
-        document.removeEventListener('scroll',fadeMenus,true);
-        document.querySelector('.mac-top-menubar > div:first-child')?.style.removeProperty('mask-image');
-        document.documentElement.style.removeProperty('--tabletop-pill');
-        menuStyle.remove();
-        clearInterval(dateTimer);
-        document.documentElement.style.removeProperty('--tabletop-day');
-        cursor.remove();
-        cursor = hover = lastClick = null;
-      }
-      function pointer(action, dx = 0, dy = 0) {
-        if (!cursor) return;
-        if (action === 'move') { x += dx; y += dy; position(); }
-        const target = document.elementFromPoint(x,y) || document.body;
-        const opts = {view:window, bubbles:true, cancelable:true, clientX:x, clientY:y,
-                      pointerType:'mouse', pointerId:1, isPrimary:true};
-        const send = (node, name, detail = 0) => {
-          const init = {...opts, buttons:pressed ? 1 : 0, detail};
-          return node.dispatchEvent(name.startsWith('pointer') ? new PointerEvent(name,init) : new MouseEvent(name,init));
-        };
-        if (action === 'scroll') {
-          for (let n = target; n; n = n.parentElement) {
-            const style = getComputedStyle(n);
-            if ((dy && n.scrollHeight > n.clientHeight && /auto|scroll/.test(style.overflowY)) ||
-                (dx && n.scrollWidth > n.clientWidth && /auto|scroll/.test(style.overflowX))) {
-              const left = n.scrollLeft, top = n.scrollTop;
-              const handled = !target.dispatchEvent(new WheelEvent('wheel',{...opts, deltaX:-dx, deltaY:-dy}));
-              if (!handled && n.scrollLeft === left && n.scrollTop === top) n.scrollBy(-dx,-dy);
-              break;
-            }
-          }
-          return;
-        }
-        if (action === 'move') {
-          if (hover !== target) {
-            if (hover) { send(hover,'pointerout'); send(hover,'mouseout'); }
-            hover = target;
-            send(target,'pointerover'); send(target,'mouseover');
-          }
-          send(target,'pointermove'); send(target,'mousemove');
-        }
-        if (action === 'click' || action === 'down') {
-          const now = performance.now();
-          clicks = lastClick === target && now - lastTime < 500 ? 2 : 1;
-          pressed = true;
-          const canFocus = send(target,'pointerdown');
-          if (send(target,'mousedown',clicks) && canFocus) {
-            const input = target.closest('input,textarea,[contenteditable=true]');
-            input?.focus();
-          }
-          if (action === 'click') {
-            lastTime = now; lastClick = clicks === 1 ? target : null;
-          }
-        }
-        if (action === 'click' || action === 'up') {
-          pressed = false;
-          send(target,'pointerup'); send(target,'mouseup',clicks);
-          if (action === 'click') {
-            send(target,'click',clicks);
-            if (clicks === 2) send(target,'dblclick',2);
-          }
-        }
-      }
-      function type(key, shiftKey, metaKey, altKey, ctrlKey) {
-        const node = document.activeElement;
-        if (!cursor || !node || node.matches('input[type=password]')) return;
-        const letter = key.toLowerCase();
-        const code = /^[a-z]$/.test(letter) ? 'Key' + key.toUpperCase() :
-                     /^\d$/.test(key) ? 'Digit' + key : key === ' ' ? 'Space' : key;
-        const event = name => new KeyboardEvent(name,{key,code,shiftKey,metaKey,altKey,ctrlKey,bubbles:true,cancelable:true});
-        if (node.dispatchEvent(event('keydown')) && field(node) && node === document.activeElement) {
-          const edit = (name,text) => document.execCommand(name,false,text);
-          if ((metaKey || ctrlKey) && letter === 'a') edit('selectAll');
-          else if ((metaKey || ctrlKey) && letter === 'z') edit(shiftKey ? 'redo' : 'undo');
-          else if (key.startsWith('Arrow')) {
-            const back = /Left|Up/.test(key), vertical = /Up|Down/.test(key);
-            const unit = metaKey ? (vertical ? 'documentboundary' : 'lineboundary') :
-                         vertical ? 'line' : altKey ? 'word' : 'character';
-            if (node.selectionStart != null) {
-              const start = node.selectionStart, end = node.selectionEnd;
-              const reverse = node.selectionDirection === 'backward';
-              const anchor = reverse ? end : start;
-              let p = reverse ? start : end;
-              const value = node.value;
-              if (vertical && !metaKey) {
-                const prefix = value.slice(0,p), line = prefix.lastIndexOf('\n')+1;
-                const next = value.indexOf('\n',p)+1;
-                const dest = back ? value.slice(0,Math.max(0,line-1)).lastIndexOf('\n')+1 : next;
-                p = back && !line ? 0 : !back && !next ? value.length : Math.min(dest + p-line, dest + value.slice(dest).split('\n')[0].length);
-              } else if (metaKey) p = back ? 0 : value.length;
-              else if (altKey) p += back ? -value.slice(0,p).match(/\S*\s*$/)[0].length : value.slice(p).match(/^\s*\S*/)[0].length;
-              else if (start !== end && !shiftKey) p = back ? start : end;
-              else p += back ? -1 : 1;
-              p = Math.max(0,Math.min(value.length,p));
-              if (shiftKey) node.setSelectionRange(Math.min(anchor,p),Math.max(anchor,p),p < anchor ? 'backward' : 'forward');
-              else node.setSelectionRange(p,p);
-            } else getSelection()?.modify(shiftKey ? 'extend' : 'move',back ? 'backward' : 'forward',unit);
-          } else if (!metaKey && !ctrlKey) {
-            if (key === 'Backspace') edit('delete');
-            else if (key === 'Enter') {
-              if (node.matches('input')) node.form?.requestSubmit();
-              else if (node.isContentEditable) edit(shiftKey ? 'insertLineBreak' : 'insertParagraph');
-              else edit('insertText','\n');
-            } else if (key === 'Tab') edit('insertText','\t');
-            else if (key.length === 1) edit('insertText',key);
-          }
-        }
-        node.dispatchEvent(event('keyup'));
-      }
-      function system(on) {
-        if (on) {
-          removeEventListener('focus', focus, true);
-          removeEventListener('pointerdown', touch, true);
-          const input = editing;
-          restore();
-          if (input) { input.blur(); input.focus(); }
-        } else {
-          addEventListener('focus', focus, true);
-          addEventListener('pointerdown', touch, true);
-          const node = document.activeElement;
-          if (field(node)) {
-            // A synchronous blur/focus pair is coalesced by WebKit, leaving
-            // the previous iOS keyboard on top of the deck. End that session
-            // before restoring the same field and its insertion point.
-            const start = node.selectionStart, end = node.selectionEnd;
-            node.blur();
-            setTimeout(() => {
-              if (!cursor || !node.isConnected || document.activeElement !== document.body) return;
-              prepare(node);
-              node.focus({preventScroll:true});
-              if (start != null) node.setSelectionRange(start,end);
-            }, 300);
-          }
-        }
-      }
-      window.tabletop = {enable,inset,disable,pointer,type,system};
-    })();
-    """#
 }

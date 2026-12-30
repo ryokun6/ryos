@@ -35,7 +35,7 @@ struct ShellView: View {
                 isVerticalBar: !topIsClearanceEdge,
                 viewSize: geo.size
             )
-            let height = desktopHeight(in: geo)
+            let height = tabletop.connected ? desktopHeight(in: geo) : nil
             // One transform, shared by hit testing and drawing. Use a desktop
             // viewport, not the mobile web layout (<768 CSS points).
             let scale: CGFloat = height == nil ? 1 : Self.tabletopScale

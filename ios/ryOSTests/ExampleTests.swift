@@ -197,38 +197,27 @@ struct TabletopTests {
 }
 
 extension TabletopTests {
-    @Test @MainActor func webEditingAndTrackpad() async throws {
+    @Test @MainActor func desktopOnlyForConnectedClient() async throws {
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
-        let bridge = TabletopInput()
-        web.configuration.userContentController.add(bridge, contentWorld: .defaultClient, name: "tabletopTheme")
-        let script = DesktopBridge.tabletopScript + #"""
-        document.body.innerHTML = '<textarea inputmode="text"></textarea><input type="password"><div id="list" style="position:fixed;inset:0;overflow:auto"><div style="height:1800px"></div></div>';
-        const input = document.querySelector('textarea');
-        const list = document.querySelector('#list');
-        let clicks = 0;
-        list.addEventListener('click', () => clicks++);
-        tabletop.enable(0.72,184);
-        input.focus();
-        // The test web view has no key window to send focus events.
-        input.dispatchEvent(new FocusEvent('focus'));
-        const mode = input.inputMode;
-        for (const key of ['H','i','x','Backspace','Enter','!']) tabletop.type(key);
-        tabletop.pointer('move',100,20);
-        tabletop.pointer('down');
-        tabletop.pointer('move',50,100);
-        tabletop.pointer('up');
-        const afterDrag = clicks;
-        tabletop.pointer('click');
-        tabletop.pointer('scroll',0,-100);
-        const scroll = list.scrollTop;
-        const password = document.querySelector('input');
-        password.focus();
-        tabletop.type('A');
-        tabletop.disable();
-        return [input.value, mode, input.inputMode, password.value, password.inputMode, String(afterDrag), String(clicks), String(scroll)];
+        let script = DesktopBridge.injectedJavaScript + #"""
+        const events = [];
+        window.__ryosTabletop('type','unconnected');
+        const stop = window.ryosDesktop.connectTabletop({
+          layout: v => events.push(v?.clearance ?? 'off'),
+          type: k => events.push(k), pointer: p => events.push(p), system: v => events.push(v)
+        });
+        window.__ryosTabletop('layout',{scale:.72,clearance:114});
+        window.__ryosTabletop('type','A');
+        window.__ryosTabletop('pointer','move',1,2);
+        window.__ryosTabletop('layout',{scale:.72,clearance:204});
+        window.__ryosTabletop('system',true);
+        window.__ryosTabletop('layout',null);
+        stop();
+        window.__ryosTabletop('type','disconnected');
+        return events.join(',');
         """#
-        let result = try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient)
-        #expect(result as? [String] == ["Hi\n!", "none", "text", "", "", "0", "1", "100"])
+        let result = try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+        #expect(result as? String == "114,A,move,204,true,off")
     }
 }
 
@@ -237,28 +226,4 @@ extension TabletopTests {
     let wide = CGRect(x:470,y:20,width:181,height:56)
     #expect(ShellWebHolderController.pillClearance([fold], width:669) == 114)
     #expect(ShellWebHolderController.pillClearance([fold,wide], width:669) == 204)
-}
-
-extension TabletopTests {
-    @Test @MainActor func longMenusPanIndependently() async throws {
-        let web = WKWebView(frame: CGRect(x:0,y:0,width:929,height:660))
-        let bridge = TabletopInput()
-        web.configuration.userContentController.add(bridge, contentWorld:.defaultClient, name:"tabletopTheme")
-        let script = DesktopBridge.tabletopScript + #"""
-        document.body.innerHTML = `<div style="display:flex;position:fixed;left:0;top:0;height:25px" class="mac-top-menubar"><div style="display:flex"><div role="menubar" style="white-space:nowrap">Finder File Edit View Window Help ${'Extra Menu '.repeat(20)}</div></div><div class="menubar-status-controls"><div role="presentation" class="whitespace-nowrap">11:09</div></div></div>`;
-        tabletop.enable(.72,184);
-        const strip = document.querySelector('.mac-top-menubar > div');
-        const date = strip.nextElementSibling;
-        const initial = date.getBoundingClientRect().right;
-        strip.scrollLeft = 160;
-        const fixed = date.getBoundingClientRect().right === initial;
-        tabletop.inset(284);
-        const shift = initial - date.getBoundingClientRect().right;
-        const pan = strip.scrollLeft > 0;
-        tabletop.disable();
-        return fixed && pan && Math.abs(shift-100)<1;
-        """#
-        let result = try await web.callAsyncJavaScript(script,arguments:[:],in:nil,contentWorld:.defaultClient)
-        #expect(result as? Bool == true)
-    }
 }

@@ -42,7 +42,6 @@ struct ShellWebView: UIViewControllerRepresentable {
         // the document-start seed is the dock offset, not a zero that the
         // page would paint before the correction arrived.
         userContent.add(context.coordinator, name: "ryosBridge")
-        userContent.add(tabletop, contentWorld: .defaultClient, name: "tabletopTheme")
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -465,9 +464,6 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
                 forMainFrameOnly: true
             )
         )
-        content.addUserScript(WKUserScript(source: DesktopBridge.tabletopScript,
-                                          injectionTime: .atDocumentEnd, forMainFrameOnly: true,
-                                          in: .defaultClient))
         webView.load(URLRequest(url: ShellViewModel.origin))
     }
 
@@ -810,11 +806,14 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     // MARK: WKNavigationDelegate
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if webView === tabletop.webView { tabletop.setConnected(false) }
+    }
+
     /// Resources fully loaded but the web client never reports boot-finished
     /// — that is the watchdog's only strike condition (see ShellViewModel:
     /// boot-slow never counts, boot-broken does).
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        tabletop.documentReady()
         shell?.bootResourcesArrived()
         pushSideStatusBarExtent()
     }
@@ -844,6 +843,11 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
               let kind = body["kind"] as? String else { return }
 
         switch kind {
+        case "tabletop-ready" where message.webView === tabletop.webView:
+            tabletop.setConnected(body["ready"] as? Bool == true)
+        case "tabletop-theme" where message.webView === tabletop.webView:
+            guard tabletop.connected, let values = body["theme"] as? [String], values.count == 3 else { return }
+            tabletop.theme = TabletopTheme(id: values[0], dark: values[1] == "dark", glass: values[2] == "glass")
         case "invoke":
             guard let id = body["id"] as? String else { return }
             handleInvoke(id: id, name: body["name"] as? String ?? "", args: body["args"])
@@ -1668,46 +1672,50 @@ private final class ImportBucket: @unchecked Sendable {
     }
 }
 
-/// One channel for the lifetime of the main desktop. The client content world
-/// is isolated from the web app and never installed into subframes.
+/// The main page connects after loading its input module. Older cached pages
+/// stay full-screen, with the regular system keyboard.
 @MainActor
-final class TabletopInput: NSObject, ObservableObject, WKScriptMessageHandler {
+final class TabletopInput: ObservableObject {
     weak var webView: WKWebView?
     @Published var theme = TabletopTheme()
+    @Published private(set) var connected = false
     private var active = false
+    private var clearance: CGFloat = 114
 
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard active, message.frameInfo.isMainFrame, message.webView === webView,
-              let values = message.body as? [String], values.count == 3 else { return }
-        theme = TabletopTheme(id: values[0], dark: values[1] == "dark", glass: values[2] == "glass")
+    func setConnected(_ ready: Bool) {
+        if !ready { active = false }
+        if connected != ready { connected = ready }
+        if active { publishLayout() }
     }
 
     func setActive(_ enabled: Bool) {
-        guard enabled != active else { return }
+        guard connected, enabled != active else { return }
         active = enabled
-        if enabled { documentReady() }
-        else { call("disable") }
+        publishLayout()
     }
 
-    private var clearance: CGFloat = 114
     func updatePill(_ width: CGFloat) {
         guard width != clearance else { return }
         clearance = width
-        call("inset", [width / ShellView.tabletopScale])
+        if active { publishLayout() }
     }
 
-    func documentReady() {
-        if active { call("enable", [ShellView.tabletopScale, clearance / ShellView.tabletopScale]) }
+    private func publishLayout() {
+        let layout: Any = active ? ["scale": ShellView.tabletopScale, "clearance": clearance] as Any : NSNull()
+        call("layout", [layout])
     }
 
     func call(_ action: String, _ args: [Any] = []) {
-        guard active || action == "disable",
-              let data = try? JSONSerialization.data(withJSONObject: args) else { return }
-        let params = String(decoding: data, as: UTF8.self)
-        let dismissKeyboard = action == "system" && (args.first as? Bool) == false
-        webView?.evaluateJavaScript("window.tabletop?.\(action)(...\(params))", in: nil,
-                                    in: .defaultClient) { [weak self] _ in
-            if dismissKeyboard, self?.active == true { self?.webView?.endEditing(true) }
+        guard connected, active || action == "layout", let webView,
+              let origin = URLComponents(url: ShellViewModel.origin, resolvingAgainstBaseURL: false),
+              let host = origin.host, let scheme = origin.scheme else { return }
+        let expected = "\(scheme)://\(host)" + (origin.port.map { ":\($0)" } ?? "")
+        let dismiss = action == "system" && (args.first as? Bool) == false
+        webView.callAsyncJavaScript(
+            "if (location.origin === expected) window.__ryosTabletop?.(action, ...args)",
+            arguments: ["action": action, "args": args, "expected": expected], in: nil, in: .page
+        ) { [weak self] _ in
+            if dismiss, self?.active == true { self?.webView?.endEditing(true) }
         }
     }
 
