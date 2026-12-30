@@ -1,4 +1,4 @@
-import { getTabletopWindowInsets, type TabletopLayout } from "@/hooks/useTabletop";
+import { getTabletopWindowInsets, TABLETOP_MENU_CENTER_PT, type TabletopLayout } from "@/hooks/useTabletop";
 
 /**
  * Horizontal edge clearance for full-bleed shell chrome.
@@ -328,7 +328,7 @@ export function tabletopMenubarStyle(
 ) {
   return {
     "--tabletop-menu-padding": `${6 / scale}px`,
-    "--menubar-safe-top": `calc(${48 / scale}px - ${contentHeight} / 2)`,
+    "--menubar-safe-top": `calc(${TABLETOP_MENU_CENTER_PT / scale}px - ${contentHeight} / 2)`,
     right: "0px",
     paddingRight: `${clearance / scale}px`,
   };
@@ -406,7 +406,7 @@ export function windowSafeTopBesideStatusPill(menuBarHeight: number): number {
 }
 
 export function measureWindowSafeTop(menuBarHeight: number): number {
-  const tabletop = getTabletopWindowInsets();
+  const tabletop = getTabletopWindowInsets(menuBarHeight);
   // Both the live store and the window hook add the menu height back.
   if (tabletop) return Math.max(0, tabletop.top - menuBarHeight);
   // No Mac menubar (Windows themes): nothing moved, keep the system inset.

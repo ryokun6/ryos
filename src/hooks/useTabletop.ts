@@ -19,13 +19,18 @@ export function useTabletop() {
   return useStore(layout);
 }
 
-/** The system pill ends at 75 display points. Keep 2pt below and 8pt on
- * either side, converting to desktop CSS pixels exactly once. */
-export function getTabletopWindowInsets() {
+export const TABLETOP_MENU_CENTER_PT = 48;
+
+/** Leave 2pt below the menu row and at both sides. Without a menu,
+ * clear the system pill instead. Theme heights are already in CSS pixels. */
+export function getTabletopWindowInsets(menuBarHeight = 0) {
   const scale = layout.getState()?.scale;
   if (!scale) return null;
-  const margin = 8 / scale;
-  return { top: (75 + 2) / scale, left: margin, right: margin };
+  const margin = 2 / scale;
+  const chromeBottom = menuBarHeight > 0
+    ? TABLETOP_MENU_CENTER_PT / scale + menuBarHeight / 2
+    : 75 / scale;
+  return { top: chromeBottom + margin, left: margin, right: margin };
 }
 
 export function subscribeTabletopScale(onChange: () => void) {

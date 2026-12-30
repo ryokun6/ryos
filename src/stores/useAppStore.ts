@@ -428,12 +428,12 @@ const createUseAppStore = () =>
           const offsetStep = 32;
           const isMobile =
             typeof window !== "undefined" && window.innerWidth < 768;
-          const tabletop = getTabletopWindowInsets();
-          const safeTop = readLiveWindowSafeTop();
+          const tabletop = getTabletopWindowInsets() ? readWindowConstraintContext() : null;
+          const safeTop = tabletop ? 0 : readLiveWindowSafeTop();
           const cfg = getWindowConfig(appId);
           const desktopPosition = {
             x: baseOffset + openInstances * offsetStep,
-            y: tabletop?.top ?? (40 + safeTop + openInstances * 20),
+            y: tabletop?.topInset ?? (40 + safeTop + openInstances * 20),
           };
           let desktopSize = cfg.defaultSize;
 
@@ -455,7 +455,7 @@ const createUseAppStore = () =>
           const position = isMobile
             ? {
                 x: 0,
-                y: 28 + safeTop + openInstances * offsetStep,
+                y: tabletop?.topInset ?? (28 + safeTop + openInstances * offsetStep),
               }
             : desktopPosition;
           const size = isMobile ? getMobileWindowSize(appId) : desktopSize;
@@ -477,8 +477,7 @@ const createUseAppStore = () =>
             },
           } as typeof state.instances;
           if (tabletop) {
-            const ctx = readWindowConstraintContext();
-            if (ctx) instances[createdId] = constrainInstanceGeometry(instances[createdId], ctx);
+            instances[createdId] = constrainInstanceGeometry(instances[createdId], tabletop);
           }
 
           const instanceOrder = [
