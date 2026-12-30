@@ -46,7 +46,7 @@ struct ShellView: View {
                     showsTabletop: height != nil,
                     virtualTopInset: Self.virtualTopInset(
                         insets: geo.safeAreaInsets,
-                        statusBarHeight: Self.currentStatusBarHeight()
+                        statusBarHeight: 0 // The holder measures the live status bar after layout.
                     ),
                     sideStatusBarExtent: sideTruth.extent,
                     sideStatusBarHasCamera: sideTruth.hasCamera
@@ -63,6 +63,7 @@ struct ShellView: View {
             .background(Color.black)
             .frame(width: geo.size.width, height: geo.size.height)
         }
+        .overlay(alignment: .top) { ShellOverlay(shell: shell) }
         .ignoresSafeArea()
     }
 
@@ -231,6 +232,16 @@ struct ShellView: View {
                          sideStatusBarHasCamera: sideStatusBarHasCamera)
                 .ignoresSafeArea()
 
+        }
+    }
+}
+
+/// Boot and network changes must not depend on a new fold geometry pass.
+private struct ShellOverlay: View {
+    @ObservedObject var shell: ShellViewModel
+
+    var body: some View {
+        ZStack(alignment: .top) {
             if shell.splashVisible {
                 SplashView(bootPhase: shell.bootPhase, offline: shell.isOffline)
                     .transition(.opacity)
