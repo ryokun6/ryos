@@ -340,7 +340,7 @@ struct TabletopTheme {
     var xp: Bool { id == "xp" }
     var windows: Bool { xp || id == "win98" }
     var classic: Bool { id == "system7" }
-    var ink: Color { dark ? .white : aqua ? Color(rgb: 0x21232A) : .black }
+    var ink: Color { dark ? Color.white.opacity(aqua ? 0.92 : 1) : aqua ? Color(rgb: 0x21232A) : .black }
     var panel: Color {
         if dark { return Color(rgb: 0x282A30) }
         if xp { return Color(rgb: 0xECE9D8) }
@@ -348,6 +348,60 @@ struct TabletopTheme {
         return Color(rgb: aqua ? 0xE6E8EE : 0xC0C0C0)
     }
     var border: Color { classic ? .black : Color(rgb: xp ? 0x526480 : 0x84868D) }
+}
+
+/// Match the web desktop's dark secondary Aqua button. The same translucent
+/// face sits on the striped deck or on the live Glass material beneath it.
+private struct DarkAquaSurface: View {
+    let radius: CGFloat
+    let down: Bool
+
+    private var lighting: LinearGradient {
+        LinearGradient(stops: [
+            .init(color: .white.opacity(down ? 0.10 : 0.22), location: 0),
+            .init(color: .white.opacity(down ? 0.03 : 0.06), location: 0.29),
+            .init(color: .white.opacity(0), location: 0.5),
+            .init(color: .white.opacity(0), location: 0.58),
+            .init(color: .white.opacity(down ? 0.02 : 0.04), location: 0.7816),
+            .init(color: .white.opacity(down ? 0.06 : 0.12), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        let face = down ? [Color(rgb: 0x303034), Color(rgb: 0x16161A)]
+                        : [Color(rgb: 0x48484E), Color(rgb: 0x222226)]
+        ZStack {
+            LinearGradient(colors: face, startPoint: .top, endPoint: .bottom)
+                .opacity(down ? 0.35 : 0.25)
+            lighting
+            if !down {
+                GeometryReader { g in
+                    Capsule().fill(LinearGradient(colors: [.white.opacity(0.12), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom))
+                        .frame(height: min(15, g.size.height * 0.22))
+                        .padding(.horizontal, 4).padding(.top, 2)
+                }
+                LinearGradient(stops: [.init(color: .white.opacity(0), location: 0.78), .init(color: .white.opacity(0.06), location: 1)], startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            if down {
+                // Clip the blurred outer stroke to the face to make a recessed edge.
+                ZStack {
+                    shape.stroke(.black.opacity(0.35), lineWidth: 4).offset(y: 1).blur(radius: 2)
+                    shape.stroke(.black.opacity(0.25), lineWidth: 2).offset(y: 1).blur(radius: 1)
+                }.clipShape(shape)
+            }
+        }
+        .overlay(shape.strokeBorder(.black.opacity(down ? 0.28 : 0.30), lineWidth: 1))
+        .background {
+            if !down {
+                shape.strokeBorder(.black.opacity(0.20), lineWidth: 2).offset(y: 2).blur(radius: 3)
+                shape.strokeBorder(.black.opacity(0.30), lineWidth: 1).offset(y: 1).blur(radius: 1)
+            }
+        }
+    }
 }
 
 private struct KeySurface: View {
@@ -370,7 +424,9 @@ private struct KeySurface: View {
     }
 
     var body: some View {
-        if theme.id == "win98" {
+        if theme.aqua && theme.dark {
+            DarkAquaSurface(radius: radius, down: down)
+        } else if theme.id == "win98" {
             let inset = down || pad
             Rectangle().fill(pad ? Color(rgb: 0xD4D0C8) : theme.panel)
                 .overlay {
@@ -396,14 +452,13 @@ private struct KeySurface: View {
                 }
         } else {
             let shape = RoundedRectangle(cornerRadius: theme.aqua ? radius : theme.xp ? 4 : 3)
-            let restingDarkAqua = theme.aqua && theme.dark && !down
-            let lip = restingDarkAqua ? Color.black.opacity(0.35) : theme.border
+            let lip = theme.classic ? Color.black : theme.border
             shape.fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
                 .overlay {
                     if theme.aqua {
-                        shape.strokeBorder(.white.opacity(restingDarkAqua ? 0.10 : theme.dark ? 0.14 : 0.9), lineWidth: 2)
+                        shape.strokeBorder(.white.opacity(0.9), lineWidth: 2)
                         GeometryReader { g in
-                            Capsule().fill(LinearGradient(colors: [.white.opacity(restingDarkAqua ? 0.08 : theme.dark ? 0.18 : 1), .white.opacity(theme.dark ? 0.05 : 0.42)], startPoint: .top, endPoint: .bottom))
+                            Capsule().fill(LinearGradient(colors: [.white.opacity(1), .white.opacity(0.42)], startPoint: .top, endPoint: .bottom))
                                 .frame(height: min(18, g.size.height * 0.22))
                                 .padding(.horizontal, 4).padding(.top, 2)
                         }
