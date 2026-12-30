@@ -333,7 +333,34 @@ extension DesktopBridge {
         window.webkit.messageHandlers.tabletopTheme.postMessage([osTheme || 'macosx',osColorScheme || 'light',osAquaMaterial || '']);
       };
       const observer = new MutationObserver(theme);
-      function enable(scale) {
+      function inset(right) {
+        document.documentElement.style.setProperty('--tabletop-pill', `${right}px`);
+      }
+      // Use the existing ScrollableMenuWrapper: only its titles pan, with
+      // the phone menu’s 24pt fade on edges where more items are available.
+      function fadeMenus() {
+        const strip = document.querySelector('.mac-top-menubar > div:first-child');
+        if (!strip) return;
+        const start = strip.scrollLeft > 1;
+        const end = strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1;
+        const mask = start || end ? `linear-gradient(to right,${start ? 'transparent,black 24px' : 'black'},${end ? 'black calc(100% - 24px),transparent' : 'black'})` : 'none';
+        if (strip.style.maskImage !== mask) strip.style.maskImage = mask;
+      }
+      const menuSize = new ResizeObserver(fadeMenus);
+      let observedStrip;
+      function watchMenu() {
+        const strip = document.querySelector('.mac-top-menubar > div:first-child');
+        if (observedStrip === strip) return;
+        menuSize.disconnect();
+        observedStrip = strip;
+        if (strip) {
+          menuSize.observe(strip);
+          if (strip.firstElementChild) menuSize.observe(strip.firstElementChild);
+        }
+      }
+      const menus = new MutationObserver(watchMenu);
+      function enable(scale, right) {
+        inset(right);
         if (cursor) return;
         // The resized layout no longer passes the web client's upright
         // aspect-ratio test. Reuse its menu, in desktop CSS coordinates.
@@ -341,13 +368,22 @@ extension DesktopBridge {
         menuStyle.textContent = `
           .mac-top-menubar {
             --menubar-safe-top: calc(${48 / scale}px - var(--os-metrics-menubar-height, 25px) / 2) !important;
-            padding-right: ${205 / scale}px !important;
+            right:0 !important;
+            padding-right: var(--tabletop-pill) !important;
+          }
+          .desktop-background > .items-start.pt-2 {
+            --menubar-safe-top:0px;
+            padding-top:${11 / scale}px !important;
+            padding-right:var(--tabletop-pill) !important;
           }
           .mac-top-menubar > div:first-child {
-            overflow-x:auto; scrollbar-width:none; min-width:0; zoom:${1 / scale};
+            flex:1 1 0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none;
+            overscroll-behavior-x:contain; touch-action:pan-x; min-width:0; zoom:${1 / scale};
           }
           .mac-top-menubar > div:first-child [role=menubar] {min-width:max-content}
-          .mac-top-menubar .menubar-status-controls {flex-shrink:0}
+          .mac-top-menubar [role=menuitem] {padding-inline:6px !important; touch-action:pan-x}
+          .mac-top-menubar .menubar-status-controls {flex-shrink:0; margin-left:4px; padding-right:0 !important}
+          .mac-top-menubar .menubar-status-controls > [role=presentation].whitespace-nowrap {order:99; margin:0 !important; padding-right:0 !important}
           .mac-top-menubar .menubar-status-controls > [role=presentation].whitespace-nowrap {
             font-size:0 !important;
           }
@@ -355,7 +391,13 @@ extension DesktopBridge {
             content:var(--tabletop-day);font-size:${13 / scale}px;
           }
         `;
-        const day = () => document.documentElement.style.setProperty('--tabletop-day', `"${new Date().getDate()}"`);
+        const day = () => {
+          const date = new Date().toLocaleDateString(document.documentElement.lang || undefined, {month:'short',day:'numeric'});
+          document.documentElement.style.setProperty('--tabletop-day',JSON.stringify(date));
+        };
+        document.addEventListener('scroll',fadeMenus,true);
+        menus.observe(document.body,{childList:true,subtree:true});
+        watchMenu();
         day();
         dateTimer = setInterval(day,60000);
         document.head.append(menuStyle);
@@ -383,6 +425,12 @@ extension DesktopBridge {
         removeEventListener('blur', restore, true);
         restore();
         observer.disconnect();
+        menus.disconnect();
+        menuSize.disconnect();
+        observedStrip = null;
+        document.removeEventListener('scroll',fadeMenus,true);
+        document.querySelector('.mac-top-menubar > div:first-child')?.style.removeProperty('mask-image');
+        document.documentElement.style.removeProperty('--tabletop-pill');
         menuStyle.remove();
         clearInterval(dateTimer);
         document.documentElement.style.removeProperty('--tabletop-day');
@@ -514,7 +562,7 @@ extension DesktopBridge {
           }
         }
       }
-      window.tabletop = {enable,disable,pointer,type,system};
+      window.tabletop = {enable,inset,disable,pointer,type,system};
     })();
     """#
 }

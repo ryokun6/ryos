@@ -76,6 +76,7 @@ struct ShellWebView: UIViewControllerRepresentable {
         context.coordinator.attach(webView)
         ShellRouter.shared.attach(webView)
         BatteryBridgeController.shared.attach(webView)
+        holder.onPillWidth = { [weak tabletop] width in tabletop?.updatePill(width) }
         holder.onMeasuredGeometry = { [weak coordinator = context.coordinator] extent, camera, center in
             coordinator?.applyMeasuredSideStatus(extent, hasCamera: camera, center: center)
         }
@@ -104,6 +105,7 @@ final class ShellWebHolderController: UIViewController {
     var onLayout: (() -> Void)?
     /// Side-dock extent, camera flag and status column centre (points from
     /// the strip's screen edge), from this view's own safe area.
+    var onPillWidth: ((CGFloat) -> Void)?
     var onMeasuredGeometry: ((CGFloat, Bool, CGFloat) -> Void)?
     /// Geometry inset (the Duo band, or an iPad status bar the system did not
     /// report). The window controls can only raise it.
@@ -267,10 +269,24 @@ final class ShellWebHolderController: UIViewController {
     /// The cluster belongs to the display. The holder's bounds can be the
     /// safe-area rect; use the screen, whose shorter side stays 466 on the
     /// cover and 669 on the inner display either way it is held.
+    static func pillClearance(_ regions: [CGRect], width: CGFloat) -> CGFloat {
+        // Bounds include the clock, signal and any active island. Ignore the
+        // central crease, keyboard, full-width strips and transient empty frames.
+        let left = regions.filter { $0.minX > width / 2 && $0.minY < 75 && $0.maxY > 25 && $0.width > 1 }.map(\.minX).min() ?? width
+        let span = width - left
+        // In compact mode the cluster includes an 18pt transparent edge.
+        // Keep the entire reported footprint for an expanded activity.
+        return span > 160 ? span + 5 : max(114, span - 13)
+    }
+
     private func publishSideStatus(side: CGFloat) {
         guard safeAreaReady, view.bounds.width > 0 else { return }
         if side < 1, !appeared { return }
         let display = view.window?.windowScene?.screen.bounds.size ?? view.bounds.size
+        if tabletopScale < 1, let window = view.window {
+            let regions = (view as? StatusColumnTrackingView)?.currentOcclusionsInWindow() ?? []
+            onPillWidth?(Self.pillClearance(regions, width: window.bounds.width))
+        }
         let shortSide = min(display.width, display.height)
         var strip = side
         if strip >= ShellView.sideBarMinimumInset {
@@ -1673,8 +1689,15 @@ final class TabletopInput: NSObject, ObservableObject, WKScriptMessageHandler {
         else { call("disable") }
     }
 
+    private var clearance: CGFloat = 114
+    func updatePill(_ width: CGFloat) {
+        guard width != clearance else { return }
+        clearance = width
+        call("inset", [width / ShellView.tabletopScale])
+    }
+
     func documentReady() {
-        if active { call("enable", [ShellView.tabletopScale]) }
+        if active { call("enable", [ShellView.tabletopScale, clearance / ShellView.tabletopScale]) }
     }
 
     func call(_ action: String, _ args: [Any] = []) {

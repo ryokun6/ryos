@@ -207,7 +207,7 @@ extension TabletopTests {
         const list = document.querySelector('#list');
         let clicks = 0;
         list.addEventListener('click', () => clicks++);
-        tabletop.enable(0.72);
+        tabletop.enable(0.72,184);
         input.focus();
         // The test web view has no key window to send focus events.
         input.dispatchEvent(new FocusEvent('focus'));
@@ -229,5 +229,36 @@ extension TabletopTests {
         """#
         let result = try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient)
         #expect(result as? [String] == ["Hi\n!", "none", "text", "", "", "0", "1", "100"])
+    }
+}
+
+@Test @MainActor func menuTracksOnlyTopRightPill() {
+    let fold = CGRect(x:0,y:474,width:669,height:3)
+    let wide = CGRect(x:470,y:20,width:181,height:56)
+    #expect(ShellWebHolderController.pillClearance([fold], width:669) == 114)
+    #expect(ShellWebHolderController.pillClearance([fold,wide], width:669) == 204)
+}
+
+extension TabletopTests {
+    @Test @MainActor func longMenusPanIndependently() async throws {
+        let web = WKWebView(frame: CGRect(x:0,y:0,width:929,height:660))
+        let bridge = TabletopInput()
+        web.configuration.userContentController.add(bridge, contentWorld:.defaultClient, name:"tabletopTheme")
+        let script = DesktopBridge.tabletopScript + #"""
+        document.body.innerHTML = `<div style="display:flex;position:fixed;left:0;top:0;height:25px" class="mac-top-menubar"><div style="display:flex"><div role="menubar" style="white-space:nowrap">Finder File Edit View Window Help ${'Extra Menu '.repeat(20)}</div></div><div class="menubar-status-controls"><div role="presentation" class="whitespace-nowrap">11:09</div></div></div>`;
+        tabletop.enable(.72,184);
+        const strip = document.querySelector('.mac-top-menubar > div');
+        const date = strip.nextElementSibling;
+        const initial = date.getBoundingClientRect().right;
+        strip.scrollLeft = 160;
+        const fixed = date.getBoundingClientRect().right === initial;
+        tabletop.inset(284);
+        const shift = initial - date.getBoundingClientRect().right;
+        const pan = strip.scrollLeft > 0;
+        tabletop.disable();
+        return fixed && pan && Math.abs(shift-100)<1;
+        """#
+        let result = try await web.callAsyncJavaScript(script,arguments:[:],in:nil,contentWorld:.defaultClient)
+        #expect(result as? Bool == true)
     }
 }
