@@ -842,6 +842,18 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
               let body = message.body as? [String: Any],
               let kind = body["kind"] as? String else { return }
 
+        // Finishing a download or connecting does not itself change the
+        // window geometry. Invalidate the host so SwiftUI lays out the new
+        // controls even if the scene has stayed perfectly still since launch.
+        defer {
+            if kind == "tabletop-ready" || kind == "boot-finished" {
+                DispatchQueue.main.async { [weak webView] in
+                    guard let root = webView?.window?.rootViewController?.view else { return }
+                    root.setNeedsLayout()
+                    root.layoutIfNeeded()
+                }
+            }
+        }
         switch kind {
         case "tabletop-ready" where message.webView === tabletop.webView:
             tabletop.setConnected(body["ready"] as? Bool == true)
