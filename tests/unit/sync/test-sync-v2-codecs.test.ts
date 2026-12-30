@@ -1,7 +1,7 @@
 import "../../helpers/local-storage-stub";
 import { resetFakeIndexedDB } from "../../helpers/reset-fake-indexeddb";
 import { resetPersistWritesForTests } from "../../../src/utils/persistWriteQueue";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { SYNC_CODECS } from "../../../src/sync/codecs";
 import { CloudSyncEngine } from "../../../src/sync/engine";
 import {
@@ -658,7 +658,10 @@ describe("bookshelf codec", () => {
 });
 
 describe("books settings codec", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    if (!useBooksStore.persist.hasHydrated()) {
+      await useBooksStore.persist.rehydrate();
+    }
     useBooksStore.setState({
       settings: { ...DEFAULT_BOOKS_SETTINGS },
     });
@@ -808,7 +811,10 @@ describe("books highlights codec", () => {
   const path = "/Books/a.epub";
   const other = "/Books/b.epub";
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    if (!useBooksStore.persist.hasHydrated()) {
+      await useBooksStore.persist.rehydrate();
+    }
     useBooksStore.setState({ highlightsByPath: {} });
     useCloudSyncStore.setState((state) => ({
       deletionMarkers: { ...state.deletionMarkers, booksHighlightIds: {} },
@@ -1189,7 +1195,7 @@ describe("settings codec", () => {
 });
 
 describe("settings codec: assistant section", () => {
-  beforeEach(() => {
+  const resetAssistantPreferences = () => {
     useAssistantStore.setState({
       enabled: true,
       characterId: DEFAULT_ASSISTANT_CHARACTER_ID,
@@ -1199,7 +1205,10 @@ describe("settings codec: assistant section", () => {
       responseStyle: "normal",
       customInstructions: "",
     });
-  });
+  };
+
+  beforeEach(resetAssistantPreferences);
+  afterAll(resetAssistantPreferences);
 
   test("collect emits per-field assistant preference keys only", () => {
     useAssistantStore.setState({

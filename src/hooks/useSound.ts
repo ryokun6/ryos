@@ -315,6 +315,17 @@ export const Sounds = {
 // Lazily preload sounds after the first user interaction (click or touch)
 if (typeof document !== "undefined") {
   const handleFirstInteraction = () => {
+    // Remove listeners after first invocation to avoid repeated work
+    document.removeEventListener("click", handleFirstInteraction);
+    document.removeEventListener("touchstart", handleFirstInteraction);
+
+    if (
+      !useAudioSettingsStore.getState().uiSoundsEnabled ||
+      (typeof window !== "undefined" && window.location?.origin === "null")
+    ) {
+      return;
+    }
+
     // On mobile, only preload essential sounds to conserve memory
     const soundsToPreload = isMobileDevice
       ? [
@@ -324,10 +335,7 @@ if (typeof document !== "undefined") {
           Sounds.MENU_OPEN,
         ]
       : Object.values(Sounds);
-    preloadSounds(soundsToPreload);
-    // Remove listeners after first invocation to avoid repeated work
-    document.removeEventListener("click", handleFirstInteraction);
-    document.removeEventListener("touchstart", handleFirstInteraction);
+    void preloadSounds(soundsToPreload).catch(() => {});
   };
 
   // Use `once: true` to ensure the handler fires a single time

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -24,6 +24,10 @@ mock.module("react-player", () => ({
 const { YouTubePlayer } = await import("../../../src/components/shared/YouTubePlayer");
 
 describe("YouTubePlayer", () => {
+  beforeEach(() => {
+    playerMock.mockClear();
+  });
+
   test("preserves default YouTube config while applying caller overrides", () => {
     Object.defineProperty(globalThis, "window", {
       configurable: true,

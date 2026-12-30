@@ -134,14 +134,15 @@ export function listMusicKitMissingEnv(): string[] {
   return missing;
 }
 
-let cachedPrivateKey: CryptoKey | null = null;
+let cachedPrivateKey: { pem: string; key: CryptoKey } | null = null;
 
 async function getPrivateKey(): Promise<CryptoKey> {
-  if (cachedPrivateKey) return cachedPrivateKey;
   const pem = readMusicKitPrivateKey();
   if (!pem) throw new Error("MUSICKIT_PRIVATE_KEY is not configured");
-  cachedPrivateKey = await importPKCS8(pem, "ES256");
-  return cachedPrivateKey;
+  if (cachedPrivateKey?.pem === pem) return cachedPrivateKey.key;
+  const key = await importPKCS8(pem, "ES256");
+  cachedPrivateKey = { pem, key };
+  return key;
 }
 
 /**

@@ -5,14 +5,15 @@
  * page must continue with the next sentence instead of repeating the cut one
  * — even when epub.js detaches the previous page's DOM nodes.
  */
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
+import {
+  installHappyDom,
+  uninstallHappyDom,
+} from "../../helpers/register-happy-dom";
 
-if (typeof document === "undefined") {
-  GlobalRegistrator.register();
-}
+const installedHappyDom = installHappyDom();
 
 const { useBooksSpeech } = await import(
   "../../../src/apps/books/hooks/useBooksSpeech"
@@ -132,6 +133,15 @@ function SpeechProbe() {
 
 let root: Root | null = null;
 
+beforeEach(() => {
+  page = 1;
+  advanceCalls = 0;
+  spoken.length = 0;
+  synth.cancelCount = 0;
+  synth.speaking = false; // pragma: allowlist secret
+  synth.pending = false; // pragma: allowlist secret
+});
+
 afterEach(async () => {
   controls?.stopSpeaking();
   root?.unmount();
@@ -142,10 +152,8 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
 });
 
-afterAll(() => {
-  if (GlobalRegistrator.isRegistered) {
-    GlobalRegistrator.unregister();
-  }
+afterAll(async () => {
+  await uninstallHappyDom(installedHappyDom);
 });
 
 describe("read-aloud across a mid-sentence page boundary", () => {
