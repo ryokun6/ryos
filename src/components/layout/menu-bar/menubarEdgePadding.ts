@@ -1,4 +1,4 @@
-import type { TabletopLayout } from "@/hooks/useTabletop";
+import { getTabletopWindowInsets, type TabletopLayout } from "@/hooks/useTabletop";
 
 /**
  * Horizontal edge clearance for full-bleed shell chrome.
@@ -405,6 +405,9 @@ export function windowSafeTopBesideStatusPill(menuBarHeight: number): number {
 }
 
 export function measureWindowSafeTop(menuBarHeight: number): number {
+  const tabletop = getTabletopWindowInsets();
+  // Both the live store and the window hook add the menu height back.
+  if (tabletop) return Math.max(0, tabletop.top - menuBarHeight);
   // No Mac menubar (Windows themes): nothing moved, keep the system inset.
   return menuBarHeight > 0 && readMenubarBesideStatusPill()
     ? windowSafeTopBesideStatusPill(menuBarHeight)

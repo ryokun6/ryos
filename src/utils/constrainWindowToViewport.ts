@@ -136,6 +136,12 @@ export function constrainWindowToViewport(
     }
   }
 
+  if (bounds.tabletop) {
+    const fittedHeight = Math.min(height, bottomLimit - top);
+    const y = Math.max(top, Math.min(finite(input.y, top), bottomLimit - fittedHeight));
+    return { x, y, width, height: fittedHeight };
+  }
+
   const y = clampKeptY({
     y: input.y,
     height,

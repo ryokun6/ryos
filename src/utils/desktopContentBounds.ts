@@ -16,6 +16,7 @@
  * full viewport. Zero insets reproduce today's viewport math exactly.
  */
 
+import { getTabletopWindowInsets, subscribeTabletopScale } from "@/hooks/useTabletop";
 import { readMenubarBesideStatusPill } from "@/components/layout/menu-bar/menubarEdgePadding";
 
 export type DesktopContentInsets = {
@@ -26,6 +27,7 @@ export type DesktopContentInsets = {
 };
 
 export type DesktopContentBounds = {
+  tabletop?: boolean;
   x: number;
   y: number;
   width: number;
@@ -121,6 +123,10 @@ export function clampWindowToContentBounds(input: {
   if (input.mobile) {
     return { x: bounds.x, width: bounds.width };
   }
+  if (bounds.tabletop) {
+    const width = Math.min(input.width, bounds.width);
+    return { x: Math.max(bounds.x, Math.min(input.x, bounds.right - width)), width };
+  }
   let x = input.x;
   let width = input.width;
   if (bounds.x > 0 && x < bounds.x) x = bounds.x;
@@ -141,7 +147,7 @@ export function windowDragLimits(input: {
     : input.viewportWidth;
   return {
     minX: input.bounds.x > 0 ? input.bounds.x : -(input.windowWidth - 80),
-    maxX: right - 80,
+    maxX: right - (input.bounds.tabletop ? input.windowWidth : 80),
   };
 }
 
@@ -307,18 +313,20 @@ export function balanceSideInsetsBesideStatusPill(
 /** Used CSS pixel rect. Cached by viewport + inset so snapshots stay stable. */
 export function getDesktopContentBounds(): DesktopContentBounds {
   if (typeof window === "undefined") return SERVER_BOUNDS;
-  const insets = balanceSideInsetsBesideStatusPill(
+  const tabletop = getTabletopWindowInsets();
+  const insets = tabletop ?? balanceSideInsetsBesideStatusPill(
     measureContentInsets(),
     readMenubarBesideStatusPill(),
   );
-  const key = `${window.innerWidth}|${window.innerHeight}|${insets.left}|${insets.right}`;
+  const key = `${window.innerWidth}|${window.innerHeight}|${insets.left}|${insets.right}|${!!tabletop}`;
   if (key === cachedKey) return cachedBounds;
   cachedKey = key;
   cachedBounds = desktopContentBounds({
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
-    insets,
+    insets: { left: insets.left, right: insets.right },
   });
+  if (tabletop) cachedBounds.tabletop = true;
   return cachedBounds;
 }
 
@@ -328,11 +336,13 @@ export function subscribeDesktopContentBounds(callback: () => void): () => void 
     cachedKey = "";
     callback();
   };
+  const unsubscribe = subscribeTabletopScale(onChange);
   window.addEventListener("resize", onChange);
   window.visualViewport?.addEventListener("resize", onChange);
   const media = window.matchMedia("(hover: none) and (pointer: coarse)");
   media.addEventListener("change", onChange);
   return () => {
+    unsubscribe();
     window.removeEventListener("resize", onChange);
     window.visualViewport?.removeEventListener("resize", onChange);
     media.removeEventListener("change", onChange);

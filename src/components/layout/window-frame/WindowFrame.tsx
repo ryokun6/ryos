@@ -217,6 +217,11 @@ export function WindowFrame({
     bringInstanceToForeground,
   });
 
+  // CSS minimums must not expand a fitted window back over the dock or edges.
+  const minHeight = contentBounds.tabletop && mergedConstraints.minHeight
+    ? Math.min(mergedConstraints.minHeight, windowSize.height)
+    : mergedConstraints.minHeight;
+
   const {
     handleHeightOnlyMaximize,
     handleFullMaximize,
@@ -296,7 +301,7 @@ export function WindowFrame({
               width: explicitWidth ? windowSize.width : "100%",
               height: Math.max(
                 windowSize.height,
-                mergedConstraints.minHeight || 0
+                minHeight || 0
               ),
               x: exposeTransform?.translateX ?? 0,
               y: exposeTransform?.translateY ?? 0,
@@ -328,9 +333,11 @@ export function WindowFrame({
               minWidth: windowFrameMinWidth({
                 viewportWidth: window.innerWidth,
                 bounds: contentBounds,
-                appMinWidth: mergedConstraints.minWidth,
+                appMinWidth: contentBounds.tabletop && mergedConstraints.minWidth
+                  ? Math.min(mergedConstraints.minWidth, windowSize.width)
+                  : mergedConstraints.minWidth,
               }),
-              minHeight: mergedConstraints.minHeight,
+              minHeight,
               maxWidth: mergedConstraints.maxWidth || undefined,
               maxHeight: mergedConstraints.maxHeight || undefined,
               zIndex: exposeTransform
