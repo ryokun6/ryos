@@ -340,12 +340,12 @@ struct TabletopTheme {
     var xp: Bool { id == "xp" }
     var windows: Bool { xp || id == "win98" }
     var classic: Bool { id == "system7" }
-    var ink: Color { dark ? Color.white.opacity(aqua ? 0.92 : 1) : aqua ? Color(rgb: 0x21232A) : .black }
+    var ink: Color { dark ? Color.white.opacity(aqua ? 0.92 : 1) : .black }
     var panel: Color {
         if dark { return Color(rgb: 0x282A30) }
         if xp { return Color(rgb: 0xECE9D8) }
         if classic { return .white }
-        return Color(rgb: aqua ? 0xE6E8EE : 0xC0C0C0)
+        return Color(rgb: aqua ? (glass ? 0xD5D8E0 : 0xF8F8F8) : 0xC0C0C0)
     }
     var border: Color { classic ? .black : Color(rgb: xp ? 0x526480 : 0x84868D) }
 }
@@ -404,6 +404,45 @@ private struct DarkAquaSurface: View {
     }
 }
 
+/// Secondary Aqua web buttons have no border. Their depth comes from two
+/// inset bevels, two outside shadows, and an extra halo while held.
+private struct LightAquaSurface: View {
+    let radius: CGFloat
+    let down: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        let face = LinearGradient(colors: [Color(rgb: 0xA0A0A0), .white], startPoint: .top, endPoint: .bottom)
+        shape.fill(face.opacity(0.625))
+            .overlay {
+                ZStack {
+                    shape.stroke(Color(rgb: 0xBBBBBB), lineWidth: 2).offset(y: 2).blur(radius: 1.5)
+                    shape.stroke(.black.opacity(0.4), lineWidth: 1).offset(y: 1).blur(radius: 1)
+                    GeometryReader { g in
+                        VStack(spacing: 0) {
+                            UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 12)
+                                .fill(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.3)], startPoint: .top, endPoint: .bottom))
+                                .frame(height: min(12, g.size.height * 0.33)).padding(.horizontal, 5).padding(.top, 2)
+                            Spacer(minLength: 0)
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(LinearGradient(colors: [.white.opacity(0), .white.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                                .frame(height: min(24, g.size.height * 0.33)).padding(.horizontal, 4)
+                        }
+                    }
+                }.clipShape(shape)
+            }
+            .background {
+                // Keep the shadow outside the translucent face on both materials.
+                ZStack {
+                    shape.fill(.black.opacity(0.20)).offset(y: 2).blur(radius: 1.5)
+                    shape.fill(.black.opacity(0.30)).offset(y: 1).blur(radius: 0.5)
+                    if down { shape.fill(.black.opacity(0.25)).blur(radius: 1.5) }
+                    shape.fill(.black).blendMode(.destinationOut)
+                }.compositingGroup()
+            }
+    }
+}
+
 private struct KeySurface: View {
     let theme: TabletopTheme
     var radius: CGFloat = 10
@@ -426,6 +465,8 @@ private struct KeySurface: View {
     var body: some View {
         if theme.aqua && theme.dark {
             DarkAquaSurface(radius: radius, down: down)
+        } else if theme.aqua {
+            LightAquaSurface(radius: radius, down: down)
         } else if theme.id == "win98" {
             let inset = down || pad
             Rectangle().fill(pad ? Color(rgb: 0xD4D0C8) : theme.panel)
@@ -451,22 +492,12 @@ private struct KeySurface: View {
                     if down { Rectangle().strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [1, 1])).foregroundStyle(.black).padding(4) }
                 }
         } else {
-            let shape = RoundedRectangle(cornerRadius: theme.aqua ? radius : theme.xp ? 4 : 3)
+            let shape = RoundedRectangle(cornerRadius: theme.xp ? 4 : 3)
             let lip = theme.classic ? Color.black : theme.border
             shape.fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
-                .overlay {
-                    if theme.aqua {
-                        shape.strokeBorder(.white.opacity(0.9), lineWidth: 2)
-                        GeometryReader { g in
-                            Capsule().fill(LinearGradient(colors: [.white.opacity(1), .white.opacity(0.42)], startPoint: .top, endPoint: .bottom))
-                                .frame(height: min(18, g.size.height * 0.22))
-                                .padding(.horizontal, 4).padding(.top, 2)
-                        }
-                    }
-                }
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(theme.xp && down ? Color(rgb: 0x245EDB) : theme.border, lineWidth: 1))
-                .background(shape.fill(lip).offset(x: theme.classic ? 1 : 0, y: pressed ? 0 : theme.aqua ? 2 : 1))
+                .background(shape.fill(lip).offset(x: theme.classic ? 1 : 0, y: pressed ? 0 : 1))
         }
     }
 }
@@ -479,11 +510,12 @@ private struct KeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle((active || configuration.isPressed) && theme.classic ? theme.panel : theme.ink)
+            .shadow(color: theme.aqua && !theme.dark ? .black.opacity(0.25) : .clear, radius: 1, y: 2)
             .background(KeySurface(theme: theme, radius: radius, active: active, pressed: configuration.isPressed))
             .overlay(alignment: .topLeading) {
                 if active { Circle().fill(theme.classic ? theme.panel : theme.ink).frame(width: 5, height: 5).padding(7) }
             }
-            .offset(y: configuration.isPressed ? 1 : 0)
+            .offset(y: configuration.isPressed && !(theme.aqua && !theme.dark) ? 1 : 0)
     }
 }
 
@@ -631,7 +663,7 @@ private struct TabletopPanel: View {
         .padding(.horizontal, 8).padding(.top, 24).padding(.bottom, max(14, bottomSafe))
         .background {
             theme.panel.opacity(theme.glass ? 0.65 : 1).overlay {
-                if theme.aqua || theme.classic {
+                if (theme.aqua && !theme.glass) || theme.classic {
                     Canvas { context, size in
                         for y in stride(from: CGFloat.zero, to: size.height, by: 2) {
                             if theme.classic {
@@ -640,7 +672,7 @@ private struct TabletopPanel: View {
                                 line.addLine(to: CGPoint(x: size.width, y: y))
                                 context.stroke(line, with: .color(theme.ink), style: StrokeStyle(lineWidth: 1, dash: [1,3]))
                             } else if !theme.dark {
-                                context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(Color(rgb: 0xD5D8DE)))
+                                context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(Color(rgb: 0xECECEC)))
                             }
                         }
                     }
