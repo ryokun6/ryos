@@ -121,7 +121,7 @@ export function Clock({
     // biome-ignore lint/a11y/noStaticElementInteractions: Window drag handle for desktop shell
     <div
       role="presentation"
-      className={`${shortDate ? "order-last" : isWindowsTheme ? "" : "ml-auto mr-1 sm:mr-2"} whitespace-nowrap`}
+      className={`${shortDate || isWindowsTheme ? "" : "ml-auto mr-1 sm:mr-2"} whitespace-nowrap`}
       style={{
         fontSize: shortDate ? "13px" : undefined,
         textShadow: isMacOSTheme

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { calculateExposeGrid, getExposeTransform } from "../../exposeUtils";
 import { useAppStore } from "@/stores/useAppStore";
-import { useDesktopContentBounds } from "@/hooks/useDesktopContentBounds";
+import { useExposeBounds } from "../../useExposeBounds";
 
 type ExposeParams = {
   exposeMode: boolean;
@@ -20,7 +20,7 @@ export function useWindowFrameExposeTransform({
   windowSize,
   isMobile,
 }: ExposeParams) {
-  const bounds = useDesktopContentBounds();
+  const bounds = useExposeBounds(exposeMode);
   return useMemo(() => {
     if (!exposeMode || !instanceId) return null;
 
@@ -37,7 +37,7 @@ export function useWindowFrameExposeTransform({
     const grid = calculateExposeGrid(
       openInstances.length,
       bounds.width,
-      window.innerHeight,
+      bounds.height,
       60,
       24,
       isMobile
@@ -51,8 +51,9 @@ export function useWindowFrameExposeTransform({
       myIndex,
       grid,
       bounds.width,
-      window.innerHeight,
-      bounds.x
+      bounds.height,
+      bounds.x,
+      bounds.y
     );
 
     return { ...transform, index: myIndex };
@@ -67,5 +68,7 @@ export function useWindowFrameExposeTransform({
     isMobile,
     bounds.width,
     bounds.x,
+    bounds.height,
+    bounds.y,
   ]);
 }
