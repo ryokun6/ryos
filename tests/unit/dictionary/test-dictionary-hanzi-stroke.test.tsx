@@ -4,7 +4,6 @@
  * is set, which is what Dictionary hit when a synonym click unmounted a card.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import React, { act, StrictMode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { DictionaryEntry } from "../../../src/shared/dictionary";
@@ -15,34 +14,34 @@ import {
   HanziCardsErrorBoundary,
   HanziStroke,
 } from "../../../src/apps/dictionary/components/DictionaryHanziCards";
+import {
+  installHappyDom,
+  uninstallHappyDom,
+} from "../../helpers/register-happy-dom";
 
-let registeredDomHere = false;
+let installedHappyDom = false; // pragma: allowlist secret
 const originalActEnvironment = Object.getOwnPropertyDescriptor(
   globalThis,
   "IS_REACT_ACT_ENVIRONMENT"
 );
 
-beforeAll(() => {
-  if (typeof document === "undefined") {
-    GlobalRegistrator.register();
-    registeredDomHere = true;
-  }
+beforeAll(async () => {
+  installedHappyDom = installHappyDom();
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     configurable: true,
     writable: true,
     value: true,
   });
+  await import("hanzi-writer");
 });
 
-afterAll(() => {
+afterAll(async () => {
   if (originalActEnvironment) {
     Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", originalActEnvironment);
   } else {
     Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   }
-  if (registeredDomHere && GlobalRegistrator.isRegistered) {
-    GlobalRegistrator.unregister();
-  }
+  await uninstallHappyDom(installedHappyDom);
 });
 
 const failingLoader: HanziCharDataLoader = (_char, _onLoad, onError) => {

@@ -104,14 +104,15 @@ export interface MapKitSignedJwt {
   expiresAt: number; // epoch ms
 }
 
-let cachedPrivateKey: CryptoKey | null = null;
+let cachedPrivateKey: { pem: string; key: CryptoKey } | null = null;
 
 async function getPrivateKey(): Promise<CryptoKey> {
-  if (cachedPrivateKey) return cachedPrivateKey;
   const pem = readMapKitPrivateKey();
   if (!pem) throw new Error("MAPKIT_PRIVATE_KEY is not configured");
-  cachedPrivateKey = await importPKCS8(pem, "ES256");
-  return cachedPrivateKey;
+  if (cachedPrivateKey?.pem === pem) return cachedPrivateKey.key;
+  const key = await importPKCS8(pem, "ES256");
+  cachedPrivateKey = { pem, key };
+  return key;
 }
 
 /**

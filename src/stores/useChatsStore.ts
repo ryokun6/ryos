@@ -217,6 +217,12 @@ const clearApiUnavailable = (key: string): void => {
   delete apiUnavailableUntil[key];
 };
 
+const clearAllApiUnavailable = (): void => {
+  for (const key of Object.keys(apiUnavailableUntil)) {
+    delete apiUnavailableUntil[key];
+  }
+};
+
 
 /**
  * Clear auth state without making API calls (which could 401 again).
@@ -830,6 +836,7 @@ export const useChatsStore = create<ChatsStoreState>()(
             saveUsernameToRecovery(currentUsername);
           }
           resetRoomsFetchCache();
+          clearAllApiUnavailable();
           set(getInitialState());
         },
         logout: async () => {

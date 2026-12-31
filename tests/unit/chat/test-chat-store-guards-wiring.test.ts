@@ -9,7 +9,7 @@
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, test, expect, mock } from "bun:test";
+import { beforeEach, describe, test, expect, mock } from "bun:test";
 import type { ChatRoom } from "../../../src/types/chat";
 import * as authApi from "../../../src/api/auth";
 
@@ -85,6 +85,10 @@ const { useChatsStore } = await import("../../../src/stores/useChatsStore");
 
 describe("Chat Store Guard Wiring Tests", () => {
   describe("Rooms fetch deduplication", () => {
+    beforeEach(() => {
+      listRoomsMock.mockClear();
+    });
+
     test("coalesces concurrent fetchRooms calls and reuses a fresh result", async () => {
       useChatsStore.getState().reset();
 
