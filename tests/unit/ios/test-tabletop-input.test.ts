@@ -160,3 +160,67 @@ test("the cursor scales with desktop pixels without changing movement or hit tes
   expect(hits).toEqual([[x, y], [x, y]]);
   expect(svg.parentElement?.style.transform).toBe(`translate(${x}px,${y}px)`);
 });
+
+for (const tag of ["input", "textarea"] as const) {
+  test(`${tag} click and press-drag use the hit offset in both directions`, () => {
+    const control = document.createElement(tag);
+    control.value = "abcdefgh";
+    root.append(control);
+    hit = control;
+    let offset = 4;
+    stub("caretPositionFromPoint", () => ({ offsetNode: control, offset }));
+    deck.pointer("click");
+    expect(document.activeElement).toBe(control);
+    expect(control.selectionStart).toBe(4);
+    deck.pointer("down");
+    offset = 1;
+    deck.pointer("move", -20);
+    expect([control.selectionStart, control.selectionEnd, control.selectionDirection]).toEqual([1, 4, "backward"]);
+    offset = 7;
+    deck.pointer("move", 40);
+    deck.pointer("up");
+    expect([control.selectionStart, control.selectionEnd, control.selectionDirection]).toEqual([4, 7, "forward"]);
+    deck.type("Q");
+    expect(edits).toEqual([["insertText", false, "Q"]]);
+  });
+}
+
+test("TipTap keeps the host focused, types at the clicked caret and replaces a backwards cross-block selection", async () => {
+  const { Editor } = await import("@tiptap/core");
+  const { default: StarterKit } = await import("@tiptap/starter-kit");
+  const editor = new Editor({ element: root, extensions: [StarterKit], content: "<p>blue skies</p><p>green grass</p>" });
+  try {
+    const host = editor.view.dom;
+    const [first, second] = host.querySelectorAll("p");
+    host.focus();
+    hit = first;
+    let offset = 5;
+    stub("caretPositionFromPoint", () => null);
+    stub("caretRangeFromPoint", () => {
+      const range = document.createRange();
+      range.setStart(hit.firstChild!, offset);
+      range.collapse(true);
+      return range;
+    });
+    deck.pointer("click");
+    first.dispatchEvent(new window.FocusEvent("blur"));
+    expect(host.getAttribute("inputmode")).toBe("none");
+    expect(first.hasAttribute("inputmode")).toBe(false);
+    expect(document.activeElement).toBe(host);
+    expect(editor.state.selection.from).toBe(6);
+    deck.type("X");
+    expect(edits).toEqual([["insertText", false, "X"]]);
+    hit = second;
+    offset = 6;
+    deck.pointer("down");
+    hit = first;
+    offset = 5;
+    deck.pointer("move", -12, -22);
+    deck.pointer("up");
+    expect(editor.state.selection.anchor).toBeGreaterThan(editor.state.selection.head);
+    deck.type("Y");
+    expect(editor.getText()).toBe("blue Ygrass");
+  } finally {
+    editor.destroy();
+  }
+});

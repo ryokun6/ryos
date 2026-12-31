@@ -1,3 +1,4 @@
+import type { Editor } from "@tiptap/core";
 import { hasToggleModifier } from "./selection";
 
 function isField(node: EventTarget | null): node is HTMLElement {
@@ -5,6 +6,108 @@ function isField(node: EventTarget | null): node is HTMLElement {
     node.isContentEditable || node instanceof HTMLTextAreaElement ||
     (node instanceof HTMLInputElement && /^(text|email|search|url|tel|number)$/.test(node.type))
   );
+}
+
+function fieldAt(target: Element) {
+  const host = target.closest<HTMLElement>("input,textarea,[contenteditable]");
+  return isField(host) ? host : null;
+}
+
+function tiptap(host: HTMLElement) {
+  const editor = (host as HTMLElement & { editor?: Editor }).editor;
+  return editor?.isEditable && !editor.isDestroyed && editor.view.dom === host ? editor : null;
+}
+
+function pointIn(host: HTMLElement, x: number, y: number) {
+  const point = document.caretPositionFromPoint?.(x, y);
+  if (point && host.contains(point.offsetNode)) return { node: point.offsetNode, offset: point.offset };
+  const range = document.caretRangeFromPoint?.(x, y);
+  if (range && host.contains(range.startContainer)) return { node: range.startContainer, offset: range.startOffset };
+  return null;
+}
+
+type Control = HTMLInputElement | HTMLTextAreaElement;
+
+function controlOffset(field: Control, x: number, y: number) {
+  if (!field.value) return 0;
+  const point = pointIn(field, x, y);
+  if (point) return point.offset;
+  // Older WebKit hides the control's internal text. Hit-test the same text
+  // laid out at its scrolled position, without ever mirroring passwords.
+  const rect = field.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const style = window.getComputedStyle(field);
+  const mirror = document.createElement("div");
+  mirror.setAttribute("aria-hidden", "true");
+  const single = field instanceof HTMLInputElement;
+  Object.assign(mirror.style, {
+    position: "fixed", zIndex: "2147483647", opacity: "0", overflow: "hidden",
+    left: `${rect.left + field.clientLeft}px`, top: `${rect.top + field.clientTop}px`,
+    width: `${field.clientWidth}px`, height: `${field.clientHeight}px`, boxSizing: "border-box",
+    font: style.font, letterSpacing: style.letterSpacing, padding: style.padding,
+    textIndent: style.textIndent, textAlign: style.textAlign, direction: style.direction,
+    lineHeight: style.lineHeight, whiteSpace: single ? "pre" : style.whiteSpace,
+    overflowWrap: style.overflowWrap, tabSize: style.tabSize, userSelect: "text",
+  });
+  mirror.textContent = field.value + "\u200b";
+  document.documentElement.append(mirror);
+  try {
+    mirror.scrollLeft = field.scrollLeft;
+    mirror.scrollTop = field.scrollTop;
+    const hit = pointIn(mirror, x, single ? rect.top + rect.height / 2 : y);
+    return hit ? Math.min(hit.offset, field.value.length) : null;
+  } finally {
+    mirror.remove();
+  }
+}
+
+type Endpoint = { node: Node; offset: number };
+function selectText(host: HTMLElement, anchor: Endpoint, head: Endpoint) {
+  if (!host.contains(anchor.node) || !host.contains(head.node)) return;
+  const editor = tiptap(host);
+  if (editor) {
+    // Synchronize the model now, before a focus update or the next key can
+    // overwrite the DOM selection (selectionchange is asynchronous).
+    const from = editor.view.posAtDOM(anchor.node, anchor.offset);
+    const to = editor.view.posAtDOM(head.node, head.offset);
+    editor.commands.setTextSelection({ from, to });
+  } else {
+    window.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
+  }
+}
+
+function beginSelection(host: HTMLElement, x: number, y: number) {
+  if (host instanceof HTMLInputElement || host instanceof HTMLTextAreaElement) {
+    if (host.selectionStart == null) return;
+    const anchor = controlOffset(host, x, y);
+    if (anchor == null) return;
+    host.setSelectionRange(anchor, anchor);
+    return (x: number, y: number) => {
+      const head = controlOffset(host, x, y);
+      if (head != null) host.setSelectionRange(Math.min(anchor, head), Math.max(anchor, head),
+        head < anchor ? "backward" : "forward");
+    };
+  }
+  const anchor = pointIn(host, x, y);
+  if (!anchor) return;
+  selectText(host, anchor, anchor);
+  return (x: number, y: number) => {
+    const head = pointIn(host, x, y);
+    if (head) selectText(host, anchor, head);
+  };
+}
+
+function saveSelection(host: HTMLElement) {
+  if (host instanceof HTMLInputElement || host instanceof HTMLTextAreaElement) {
+    const { selectionStart, selectionEnd, selectionDirection } = host;
+    if (selectionStart == null || selectionEnd == null) return;
+    return () => host.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? "none");
+  }
+  const selection = window.getSelection();
+  if (!selection?.anchorNode || !selection.focusNode) return;
+  const anchor = { node: selection.anchorNode, offset: selection.anchorOffset };
+  const head = { node: selection.focusNode, offset: selection.focusOffset };
+  return () => selectText(host, anchor, head);
 }
 
 function moveCaret(node: HTMLElement, event: KeyboardEvent) {
@@ -60,7 +163,13 @@ function defaultEdit(node: HTMLElement, event: KeyboardEvent) {
       else if (node.isContentEditable) edit(shiftKey ? "insertLineBreak" : "insertParagraph");
       else edit("insertText", "\n");
     } else if (key === "Tab") edit("insertText", "\t");
-    else if (key.length === 1) edit("insertText", key);
+    else if (key.length === 1) {
+      const editor = tiptap(node);
+      // Use one model transaction even when replacement joins two paragraphs.
+      if (editor && !editor.state.selection.$from.sameParent(editor.state.selection.$to)) {
+        editor.view.dispatch(editor.state.tr.insertText(key).scrollIntoView());
+      } else edit("insertText", key);
+    }
   }
 }
 
@@ -105,10 +214,16 @@ export function createTabletopInput(_scale: number) {
   }
 
   function focus(event: FocusEvent) {
-    prepare(event.target);
+    if (event.target instanceof Element) prepare(fieldAt(event.target));
+  }
+  function blur(event: FocusEvent) {
+    if (event.target === editing) restore();
   }
   function touch(event: PointerEvent) {
-    if (isField(event.target)) prepare(event.target);
+    if (event.target instanceof Element) {
+      const host = fieldAt(event.target);
+      if (host) prepare(host);
+    }
   }
 
   function system(enabled: boolean) {
@@ -117,27 +232,24 @@ export function createTabletopInput(_scale: number) {
     window.clearTimeout(recovery);
     if (enabled) {
       const input = editing;
+      const reselect = input && saveSelection(input);
       restore();
       input?.blur();
       input?.focus();
+      if (input === document.activeElement) reselect?.();
       return;
     }
     const node = document.activeElement;
     if (!isField(node)) return;
     // WebKit coalesces synchronous blur/focus. Let iOS end the keyboard
     // session before reclaiming focus, unless the user moved elsewhere.
-    const field = node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement ? node : null;
-    const start = field?.selectionStart;
-    const end = field?.selectionEnd;
-    const direction = field?.selectionDirection;
+    const reselect = saveSelection(node);
     node.blur();
     recovery = window.setTimeout(() => {
       if (disposed || systemEnabled || !node.isConnected || !isField(node) || document.activeElement !== document.body) return;
       prepare(node);
       node.focus({ preventScroll: true });
-      if (field && start != null && end != null && field.selectionStart != null) {
-        field.setSelectionRange(start, end, direction ?? "none");
-      }
+      if (node === document.activeElement) reselect?.();
     }, 300);
   }
 
@@ -157,7 +269,9 @@ export function createTabletopInput(_scale: number) {
   const cursor = document.createElement("div");
   cursor.style.cssText = "position:fixed;top:0;left:0;pointer-events:none;z-index:2147483647;filter:drop-shadow(0 1px 2px #0006)";
   cursor.setAttribute("aria-hidden", "true");
-  cursor.innerHTML = `<svg width="18" height="23" viewBox="0 0 22 28"><path d="M1 1L1 23L6 18L10 27L15 25L11 16L20 16Z" stroke="white" stroke-width="1.6" stroke-linejoin="round" fill="black"/></svg>`;
+  cursor.innerHTML = `<svg width="18" height="23" viewBox="0 0 22 28"><path d="M1 1L1 23L6 18L10 27L15 25L11 16L20 16Z" stroke="white" stroke-width="1.6" stroke-linejoin="round" fill="black"/></svg><svg style="display:none;transform:translate(-6px,-11px)" width="12" height="22" viewBox="0 0 12 22"><path d="M2 2H10M6 2V20M2 20H10" stroke="white" stroke-width="4"/><path d="M2 2H10M6 2V20M2 20H10" stroke="black" stroke-width="2"/></svg>`;
+  const [arrow, beam] = cursor.querySelectorAll("svg");
+  let extend: ReturnType<typeof beginSelection>;
   document.documentElement.append(cursor);
   let x = window.innerWidth / 2;
   let y = window.innerHeight / 2;
@@ -181,6 +295,9 @@ export function createTabletopInput(_scale: number) {
       position();
     }
     const target = document.elementFromPoint(x, y) ?? document.body;
+    const host = fieldAt(target);
+    arrow.style.display = host || extend ? "none" : "block";
+    beam.style.display = host || extend ? "block" : "none";
     const opts = { view: window, bubbles: true, cancelable: true, clientX: x, clientY: y };
     function send(node: Element, name: string, detail = 0) {
       const init = { ...opts, buttons: pressed ? 1 : 0, detail };
@@ -202,6 +319,7 @@ export function createTabletopInput(_scale: number) {
       }
       send(target, "pointermove");
       send(target, "mousemove");
+      extend?.(x, y);
     }
     if (action === "down" || action === "click") {
       const now = performance.now();
@@ -209,7 +327,9 @@ export function createTabletopInput(_scale: number) {
       pressed = true;
       const canFocus = send(target, "pointerdown");
       if (send(target, "mousedown", clicks) && canFocus) {
-        target.closest<HTMLElement>('input,textarea,[contenteditable="true"]')?.focus();
+        const field = host ?? target.closest<HTMLElement>("input,textarea");
+        field?.focus({ preventScroll: true });
+        if (host && document.activeElement === host) extend = beginSelection(host, x, y);
       }
       if (action === "click") {
         lastTime = now;
@@ -218,6 +338,7 @@ export function createTabletopInput(_scale: number) {
     }
     if (action === "up" || action === "click") {
       pressed = false;
+      extend = undefined;
       send(target, "pointerup");
       send(target, "mouseup", clicks);
       if (action === "click") {
@@ -231,7 +352,7 @@ export function createTabletopInput(_scale: number) {
   window.addEventListener("resize", position);
   window.addEventListener("focus", focus, true);
   window.addEventListener("pointerdown", touch, true);
-  window.addEventListener("blur", restore, true);
+  window.addEventListener("blur", blur, true);
   prepare(document.activeElement);
 
   function dispose() {
@@ -242,7 +363,7 @@ export function createTabletopInput(_scale: number) {
     window.removeEventListener("resize", position);
     window.removeEventListener("focus", focus, true);
     window.removeEventListener("pointerdown", touch, true);
-    window.removeEventListener("blur", restore, true);
+    window.removeEventListener("blur", blur, true);
     restore();
     cursor.remove();
     hover = lastClick = null;
